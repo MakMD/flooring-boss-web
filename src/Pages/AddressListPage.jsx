@@ -31,6 +31,7 @@ import {
 } from "date-fns";
 import { Formik, Form, Field, ErrorMessage } from "formik";
 import * as Yup from "yup";
+import { prepareScanFiles, scanPageBase64 } from "../utils/scanFiles.js";
 import { pickupFieldsForCreate } from "../utils/servicePickup.js";
 
 const PAGE_SIZE = 40;
@@ -544,43 +545,26 @@ const AddressListPage = () => {
     );
 
     try {
+      const pages = await prepareScanFiles(selectedFilesToScan);
       const imagesBase64 = [];
-      const uploadedFilePaths = [];
+      for (const page of pages) imagesBase64.push(await scanPageBase64(page));
 
-      for (let i = 0; i < selectedFilesToScan.length; i++) {
-        const file = selectedFilesToScan[i];
+      toast.loading("Uploading & analyzing " + pages.length + " page(s)...", { id: toastId });
+      const uploadedFilePaths = [];
+      for (const file of pages) {
         const fileExt = file.name.split(".").pop();
-        const fileName = `${Math.random().toString(36).substring(2, 15)}_${Date.now()}.${fileExt}`;
+        const fileName = Math.random().toString(36).substring(2, 15) + "_" + Date.now() + "." + fileExt;
 
         const { error: uploadError } = await supabase.storage
           .from("original-photos")
           .upload(fileName, file);
-
-        if (uploadError) {
-          throw new Error("Failed to upload photo: " + uploadError.message);
-        }
+        if (uploadError) throw new Error("Failed to upload page: " + uploadError.message);
 
         const { data: publicUrlData } = supabase.storage
           .from("original-photos")
           .getPublicUrl(fileName);
-
         uploadedFilePaths.push(publicUrlData.publicUrl);
-
-        if (i === 0) {
-          setFieldValue("original_photo_url", publicUrlData.publicUrl);
-        }
-
-        const base64 = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.readAsDataURL(file);
-          reader.onload = () => resolve(reader.result.split(",")[1]);
-          reader.onerror = (error) => reject(error);
-        });
-
-        imagesBase64.push(base64);
       }
-
-      setFieldValue("scanned_files_array", uploadedFilePaths);
 
       const { data, error } = await supabase.functions.invoke(
         "scan-work-order",
@@ -588,7 +572,10 @@ const AddressListPage = () => {
       );
 
       if (error) throw new Error(error.message || "Помилка зв'язку з сервером");
-      if (data && data.error) throw new Error(data.error);
+      if (!data || data.error) throw new Error(data?.error || "Сканер повернув порожню відповідь.");
+
+      setFieldValue("original_photo_url", uploadedFilePaths[0]);
+      setFieldValue("scanned_files_array", uploadedFilePaths);
 
       if (data.work_order_number)
         setFieldValue("work_order_number", data.work_order_number);
@@ -1172,14 +1159,14 @@ const AddressListPage = () => {
                     style={{ marginTop: "10px" }}
                   >
                     <label>
-                      Scan Documents (Select 1 or more photos as Originals)
+                      Сканування документів · PDF або фото (до 10 сторінок разом)
                     </label>
 
                     <input
                       type="file"
                       id="multiCameraInput"
                       multiple
-                      accept="image/*, application/pdf"
+                      accept="image/*,application/pdf,.pdf"
                       style={{ display: "none" }}
                       onChange={handleFilesSelected}
                     />
@@ -1204,7 +1191,7 @@ const AddressListPage = () => {
                           gap: "6px",
                         }}
                       >
-                        <FaPlus /> Додати фото до сканування
+                        <FaPlus /> Додати PDF або фото
                       </button>
 
                       {selectedFilesToScan.length > 0 && (
