@@ -1,3 +1,4 @@
+import { calendarWorkRows } from "./calendarWork.js";
 import { assignmentWindow } from "./activeAssignments.js";
 
 // DatePicker uses a local Date as a calendar-date carrier, not an instant.
@@ -57,7 +58,8 @@ export function calendarAddress(address) {
 export function filterCalendarEvents(events, { projectTab, searchQuery, selectedBuilder, selectedStore, selectedStatus, onlyUnassigned = false }) {
   const query = searchQuery.toLowerCase().trim();
   return events.filter((event) => event.project_type === projectTab &&
-    (!query || [event.address, event.builders?.name, event.work_order_number]
+    (!query || [event.address, event.builders?.name, event.stores?.name, event.work_order_number,
+      ...calendarWorkRows(event).flatMap(work => [work.name, work.worker])]
       .some((value) => String(value ?? "").toLowerCase().includes(query))) &&
     (selectedBuilder === "All" || event.builders?.name === selectedBuilder) &&
     (selectedStore === "All" || event.stores?.name === selectedStore) &&

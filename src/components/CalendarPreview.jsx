@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { calendarWorkRows, calendarProjectStatus } from "../utils/calendarWork.js";
 import styles from "../Pages/CalendarPage.module.css";
 
-export default function CalendarPreview({ event, anchor, onClose }) {
+export default function CalendarPreview({ event, anchor, onClose, onOpenInline }) {
   const dialog = useRef(null);
   const title = useId();
   useEffect(() => {
@@ -47,8 +47,20 @@ export default function CalendarPreview({ event, anchor, onClose }) {
       <h3>Роботи ({works.length})</h3>
       {works.length ? <ul className={styles.previewWorks}>{works.map((work, index) => <li key={work.id ?? index}>
         <strong>{work.name}</strong><span>Дата роботи: {work.date || "Не вказана"}</span><span>Виконавець: {work.worker}</span>
+        {work.id != null && <Link className={styles.previewScheduleLink}
+          to={"/address/" + event.id + "#work-date-" + work.id}
+          onClick={onOpenInline ? (click) => {
+            if (click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return;
+            click.preventDefault();
+            onOpenInline(work.id);
+          } : undefined}
+          aria-label={"Змінити дату або виконавця: " + work.name}>
+          Змінити дату або виконавця
+        </Link>}
       </li>)}</ul> : <p>Роботи відсутні або недоступні для перегляду.</p>}
     </div>
-    <footer className={styles.previewActions}><Link to={`/address/${event.id}`}>Відкрити проєкт</Link></footer>
+    <footer className={styles.previewActions}>{onOpenInline
+      ? <button type="button" onClick={() => onOpenInline()}>Відкрити адресу тут</button>
+      : <Link to={`/address/${event.id}`}>Відкрити проєкт</Link>}</footer>
   </dialog>, document.body);
 }

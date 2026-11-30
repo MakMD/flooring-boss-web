@@ -341,3 +341,75 @@
 
  .previewDialog { inset: auto 0 0; width: 100%; max-height: 85dvh; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
 }
+
+.expandDay {
+  grid-column: 1 / -1;
+  min-height: 36px;
+  padding: 5px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+.cardsGrid.expandedCards {
+  grid-auto-flow: row;
+  grid-auto-columns: auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  overflow: visible;
+  scroll-snap-type: none;
+  gap: 8px;
+}
+.printSheet { display: none; }
+
+@media (max-width: 767px) {
+  .cardsGrid.expandedCards { grid-template-columns: minmax(0, 1fr); }
+  .expandDay { min-height: 44px; }
+}
+
+@media print {
+  :global(body):has(> .printSheet) > :not(.printSheet) { display: none !important; }
+  .printSheet { display: block; color: #000; background: #fff; padding: 8px; font-size: 11pt; }
+  .printSheet h2, .printSheet h3 { break-after: avoid; }
+  .printSheet h3, .printSheet p { margin-block: 4px; }
+  .printSheet article { margin-block: 12px; }
+  .printSheet table { width: 100%; border-collapse: collapse; }
+  .printSheet tr { break-inside: avoid; }
+  .printSheet th, .printSheet td { border: 1px solid #888; padding: 4px 6px; text-align: left; overflow-wrap: anywhere; }
+}
+
+.previewScheduleLink {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cardLink[aria-current="true"] {
+  outline: 3px solid #c39848;
+  outline-offset: -3px;
+  background: color-mix(in srgb, #d7aa51 15%, transparent);
+}
+.openAddressLabel {
+  align-self: flex-start;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #f7e6bb;
+  color: #4c350c;
+  font-size: 12px;
+  font-weight: 700;
+}
+.inlineAddress { min-width: 0; margin-top: 16px; scroll-margin-top: var(--calendar-content-top, 160px); }
+.inlineNavigation { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.inlineNavigation button, .previewActions > button {
+  min-height: 44px;
+  padding: 6px 12px;
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  cursor: pointer;
+}

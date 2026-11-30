@@ -1,3 +1,4 @@
+import { withWorkTypeArchive } from "../utils/workTypeArchive.js";
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
@@ -402,12 +403,16 @@ const AddressListPage = () => {
           "Unknown Work";
         const cleanName = rawName.trim();
 
-        const { data: existingTpl } = await supabase
-          .from("work_type_templates")
-          .select("id")
-          .ilike("name", cleanName)
-          .maybeSingle();
+        const { data: existingTpl, error: lookupError } = await withWorkTypeArchive(supabase, (supported) =>
+          supabase.from("work_type_templates").select(supported ? "id, is_archived" : "id")
+            .ilike("name", cleanName).maybeSingle());
 
+        if (lookupError || existingTpl?.is_archived) {
+          toast.error(existingTpl?.is_archived
+            ? "Skipped archived work type: " + cleanName
+            : "Could not look up work type: " + cleanName);
+          continue;
+        }
         if (existingTpl) {
           templateId = existingTpl.id;
         } else {

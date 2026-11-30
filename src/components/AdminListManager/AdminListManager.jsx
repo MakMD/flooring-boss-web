@@ -1,3 +1,4 @@
+import { withWorkTypeArchive } from "../../utils/workTypeArchive.js";
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "../../supabaseClient";
 import toast from "react-hot-toast";
@@ -6,16 +7,23 @@ import commonStyles from "../../styles/common.module.css";
 import { FaPlus, FaTrash } from "react-icons/fa";
 
 const AdminListManager = ({ tableName, itemName }) => {
+  const isWorkTypes = tableName === "work_type_templates";
+  const [archiveSupported, setArchiveSupported] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const [items, setItems] = useState([]);
   const [newItemName, setNewItemName] = useState("");
   const [loading, setLoading] = useState(true);
 
   const fetchItems = useCallback(async () => {
     setLoading(true);
-    const { data, error } = await supabase
-      .from(tableName)
-      .select("id, name")
+    const query = (supported) => supabase.from(tableName)
+      .select(supported ? "id, name, is_archived" : "id, name")
       .order("name", { ascending: true });
+    const { data, error, archiveSupported: supported } = isWorkTypes
+      ? await withWorkTypeArchive(supabase, query)
+      : await query(false);
+    setArchiveSupported(Boolean(supported) && !error);
+    if (!supported) setShowArchived(false);
 
     if (error) {
       toast.error(`Failed to fetch ${itemName}s.`);
@@ -24,7 +32,7 @@ const AdminListManager = ({ tableName, itemName }) => {
       setItems(data);
     }
     setLoading(false);
-  }, [tableName, itemName]);
+  }, [tableName, itemName, isWorkTypes]);
 
   useEffect(() => {
     fetchItems();
@@ -66,9 +74,34 @@ const AdminListManager = ({ tableName, itemName }) => {
     }
   };
 
+  const changeArchiveStatus = async (item) => {
+    const archived = !item.is_archived;
+    if (archived && !window.confirm("Archive this work type? Existing jobs will keep it.")) return;
+
+    const { data, error } = await supabase.from("work_type_templates")
+      .update({ is_archived: archived }).eq("id", item.id)
+      .select("id, is_archived").maybeSingle();
+    if (error || !data) {
+      toast.error(archived ? "Failed to archive this work type." : "Failed to restore this work type.");
+      return;
+    }
+
+    setItems(current => current.map(row => row.id === data.id ? { ...row, ...data } : row));
+    toast.success(archived ? "Work type archived." : "Work type restored.");
+  };
+
+  const visibleItems = isWorkTypes
+    ? items.filter(item => Boolean(item.is_archived) === showArchived)
+    : items;
+
   return (
     <div className={styles.container}>
-      <div className={styles.addForm}>
+      {isWorkTypes && !archiveSupported && !loading && <p>Archiving is unavailable until the database is updated.</p>}
+      {isWorkTypes && archiveSupported && <button type="button" className={commonStyles.buttonSecondary}
+        aria-pressed={showArchived} onClick={() => setShowArchived(value => !value)}>
+        {showArchived ? "Show active work types" : "Show archived work types"}
+      </button>}
+      {(!isWorkTypes || !showArchived) && <div className={styles.addForm}>
         <input
           type="text"
           value={newItemName}
@@ -79,24 +112,26 @@ const AdminListManager = ({ tableName, itemName }) => {
         <button onClick={handleAddItem} className={styles.addButton}>
           <FaPlus /> Add
         </button>
-      </div>
+      </div>}
 
       {loading ? (
         <p className={styles.loadingText}>Loading...</p>
       ) : (
         <ul className={styles.list}>
-          {items.map((item) => (
+          {visibleItems.map((item) => (
             <li key={item.id} className={styles.listItem}>
               <span className={styles.itemName}>{item.name}</span>
               <button
-                onClick={() => handleDeleteItem(item.id)}
+                type="button"
+                disabled={isWorkTypes && !archiveSupported}
+                onClick={() => isWorkTypes ? changeArchiveStatus(item) : handleDeleteItem(item.id)}
                 className={commonStyles.buttonIcon}
               >
-                <FaTrash />
+                {isWorkTypes ? (showArchived ? "Restore" : "Archive") : <FaTrash />}
               </button>
             </li>
           ))}
-          {items.length === 0 && (
+          {visibleItems.length === 0 && (
             <li className={styles.emptyState}>No items found.</li>
           )}
         </ul>

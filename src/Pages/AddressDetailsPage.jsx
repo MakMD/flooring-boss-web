@@ -97,8 +97,11 @@ const FileListItem = ({
   );
 };
 
-const AddressDetailsPage = () => {
-  const { addressId } = useParams();
+const AddressDetailsPage = ({ embeddedAddressId, onClose, onSaved, focusWorkId }) => {
+  const { addressId: routeAddressId } = useParams();
+  const addressId = embeddedAddressId ?? routeAddressId;
+  const embedded = embeddedAddressId != null;
+  const [addressError, setAddressError] = useState(false);
   const navigate = useNavigate();
 
   const [addressData, setAddressData] = useState(null);
@@ -138,6 +141,7 @@ const AddressDetailsPage = () => {
 
   const fetchData = useCallback(async () => {
     if (!addressId) return;
+    setAddressError(false);
 
     const [addrRes, reportsRes] = await Promise.all([
       supabase
@@ -154,7 +158,8 @@ const AddressDetailsPage = () => {
 
     if (addrRes.error) {
       toast.error("Could not load address data.");
-      navigate("/addresses");
+      if (embedded) setAddressError(true);
+      else navigate("/addresses");
       return;
     }
 
@@ -219,7 +224,7 @@ const AddressDetailsPage = () => {
     } else {
       setReports([]);
     }
-  }, [addressId, navigate]);
+  }, [addressId, embedded, navigate]);
 
   useEffect(() => {
     fetchData();
@@ -307,6 +312,7 @@ const AddressDetailsPage = () => {
       return null;
     }
     setAddressData(data);
+    onSaved?.();
     return data;
   };
 
@@ -413,6 +419,7 @@ const AddressDetailsPage = () => {
     }
   };
 
+  if (addressError) return <p role="alert">Не вдалося відкрити адресу. <button type="button" onClick={fetchData}>Повторити</button></p>;
   if (!addressData) return <p>Loading...</p>;
 
   const statusStyle = getStatusStyle(editedData.status);
@@ -429,7 +436,7 @@ const AddressDetailsPage = () => {
   );
 
   return (
-    <div className={styles.pageContainer}>
+    <div className={embedded ? styles.embeddedContainer : styles.pageContainer}>
       <div className={styles.mobileLayout}>
         {/* === LIGHTBOX З КНОПКАМИ SHARE ТА DOWNLOAD === */}
         {lightboxImages.length > 0 && (
@@ -591,10 +598,10 @@ const AddressDetailsPage = () => {
         <div className={styles.header}>
           <button
             className={commonStyles.buttonSecondary}
-            onClick={() => navigate(-1)}
+            onClick={embedded ? onClose : () => navigate(-1)}
             style={{ border: "none" }}
           >
-            <FaArrowLeft /> Back
+            <FaArrowLeft /> {embedded ? "Закрити адресу" : "Back"}
           </button>
           {isEditing ? (
             <input
@@ -1181,6 +1188,8 @@ const AddressDetailsPage = () => {
               <WorkTypesManager
                 addressId={addressId}
                 addressData={addressData}
+                onSaved={onSaved}
+                focusWorkId={focusWorkId}
               />
             </div>
           </div>

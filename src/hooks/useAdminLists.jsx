@@ -1,3 +1,4 @@
+import { withWorkTypeArchive } from "../utils/workTypeArchive.js";
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "../supabaseClient";
 import toast from "react-hot-toast";
@@ -17,7 +18,10 @@ export const useAdminLists = () => {
         await Promise.all([
           supabase.from("builders").select("id, name").order("name"),
           supabase.from("stores").select("id, name").order("name"),
-          supabase.from("work_type_templates").select("id, name").order("name"),
+          withWorkTypeArchive(supabase, (supported) => {
+            const query = supabase.from("work_type_templates").select("id, name");
+            return (supported ? query.eq("is_archived", false) : query).order("name");
+          }),
           supabase.from("materials").select("id, name").order("name"),
           supabase.from("products").select("id, name").order("name"), // Додано запит
         ]);
