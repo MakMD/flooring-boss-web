@@ -473,6 +473,13 @@ export function translationProblems(
       problems.push({ code, message });
     }
   };
+  if (!/\p{Script=Cyrillic}/u.test(ukrainian) ||
+    (/[a-z]{3}/i.test(original) && key(ukrainian) === key(original))) {
+    add("TRANSLATION_LANGUAGE", "Поле перекладу має містити український текст.");
+  }
+  if (/\bheader\b/i.test(original) && /заголов/iu.test(ukrainian)) {
+    add("TRANSLATION_TERM_HEADER", "У цьому контексті header позначає деталь або конструкцію. Уточніть значення.");
+  }
   const sourceNumbers = [...numberTokens(original)].sort();
   const translatedNumbers = [...numberTokens(ukrainian)].sort();
   if (sourceNumbers.join("|") !== translatedNumbers.join("|")) {
@@ -651,6 +658,9 @@ Exclude contact-only sentences/names/phones/email, signature blanks and administ
 Split mixed contact/operational blocks and keep the operational sentences. Do not ban by person names
 or the words IMPORTANT NOTE / Hardwood Only: keep actually applicable technical moisture requirements;
 ignore an unfilled generic Hardwood Only form when the job is LVP. No contact data in any output field.
+For every working instruction, put the source text in original and the complete Ukrainian translation
+in ukrainian. Never copy an English instruction verbatim into ukrainian. This rule applies equally
+to images from PDFs and to camera photos. Keep English names and identifiers only where needed.
 Original is exact retained English text. Ukrainian is a faithful, natural professional translation for
 a flooring installer; preserve every number, measurement, negation, condition, exception, material,
 direction, proper name and responsible trade. Translate by construction meaning, not common dictionary
@@ -666,6 +676,8 @@ Mandatory Ukrainian flooring glossary:
 - length(s), when counting material pieces = відрізок / відрізки, not abstract "довжина/довжини".
 - locking labor / locking installation = монтаж замкового покриття/LVP.
 - carpet = килимове покриття; floor tile = підлогова плитка.
+- header in a repair note means a construction component, never "заголовок".
+  If the exact component is unclear, retain the word in parentheses and flag it for review.
 - main floor = основний (перший) поверх when both meanings help avoid ambiguity.
 - silicone used as a verb = наносити силікон / герметизувати силіконом.
 - front to back of home = від передньої до задньої частини будинку.

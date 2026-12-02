@@ -24,6 +24,13 @@ export function assignmentWindow(now = new Date()) {
   };
 }
 
+const isCompleted = status => /^(ready|completed)$/i.test(String(status ?? "").trim());
+
+const taskIsActive = task => task.person_id != null &&
+  task.addresses?.is_deleted === false &&
+  !isCompleted(task.status) &&
+  !isCompleted(task.addresses.status);
+
 export function activeAssignments(rows, now = new Date()) {
   const { today, tomorrow } = assignmentWindow(now);
 
@@ -33,11 +40,7 @@ export function activeAssignments(rows, now = new Date()) {
       const date = task.date || project?.date;
 
       return (
-        task.person_id != null &&
-        task.status !== "Ready" &&
-        project &&
-        project.is_deleted === false &&
-        project.status !== "Ready" &&
+        taskIsActive(task) &&
         (date === today || date === tomorrow)
       );
     })
@@ -54,12 +57,22 @@ export function activeAssignments(rows, now = new Date()) {
 // Calendar dates are YYYY-MM-DD in Calgary, not UTC instants.
 // The calendar drawer follows the work date only; undated work is excluded.
 export function calendarAssignments(rows, start, end) {
-  return rows.filter(task => task.person_id != null &&
-    task.date && task.date >= start && task.date <= end &&
-    !["Ready", "Completed"].includes(task.status) &&
-    task.addresses?.is_deleted === false &&
-    !["Ready", "Completed"].includes(task.addresses.status))
+  return rows.filter(task => taskIsActive(task) &&
+    task.date && task.date >= start && task.date <= end)
     .sort((a, b) => a.date.localeCompare(b.date) ||
       (a.people?.name || "").localeCompare(b.people?.name || "") ||
       String(a.id).localeCompare(String(b.id)));
+}
+
+
+export function assignmentOverview(rows, { start, end, now = new Date() } = {}) {
+  const unique = [...new Map(rows.map(task => [task.id, task])).values()];
+  const tasks = start && end ? calendarAssignments(unique, start, end) : activeAssignments(unique, now);
+  const byDate = new Map();
+  for (const task of tasks) {
+    const date = task.date || task.addresses.date;
+    if (!byDate.has(date)) byDate.set(date, []);
+    byDate.get(date).push(task);
+  }
+  return { count: tasks.length, groups: [...byDate].map(([date, tasks]) => ({ date, tasks })) };
 }

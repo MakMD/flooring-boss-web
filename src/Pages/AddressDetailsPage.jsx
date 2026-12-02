@@ -97,11 +97,12 @@ const FileListItem = ({
   );
 };
 
-const AddressDetailsPage = ({ embeddedAddressId, onClose, onSaved, focusWorkId }) => {
+const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
   const { addressId: routeAddressId } = useParams();
   const addressId = embeddedAddressId ?? routeAddressId;
   const embedded = embeddedAddressId != null;
   const [addressError, setAddressError] = useState(false);
+  const [showFullAiNotes, setShowFullAiNotes] = useState(false);
   const navigate = useNavigate();
 
   const [addressData, setAddressData] = useState(null);
@@ -413,6 +414,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onClose, onSaved, focusWorkId }
         .eq("id", report.work_type_id);
       if (updateError) throw updateError;
       toast.success("Роботу підтверджено!");
+      onSaved?.();
       fetchData();
     } catch (error) {
       toast.error("Помилка підтвердження: " + error.message);
@@ -435,197 +437,13 @@ const AddressDetailsPage = ({ embeddedAddressId, onClose, onSaved, focusWorkId }
     (f) => f && !f.includes("original-photos"),
   );
 
-  return (
-    <div className={embedded ? styles.embeddedContainer : styles.pageContainer}>
-      <div className={styles.mobileLayout}>
-        {/* === LIGHTBOX З КНОПКАМИ SHARE ТА DOWNLOAD === */}
-        {lightboxImages.length > 0 && (
-          <div
-            className={styles.lightbox}
-            onClick={closeLightbox}
-            onWheel={handleWheel}
-          >
-            <div
-              style={{
-                position: "absolute",
-                top: "20px",
-                right: "20px",
-                display: "flex",
-                gap: "12px",
-                zIndex: 100000,
-              }}
-            >
-              {/* КНОПКА SHARE / WHATSAPP */}
-              <button
-                style={{
-                  background: "rgba(0,0,0,0.6)",
-                  border: "none",
-                  color: "white",
-                  fontSize: "1.2rem",
-                  cursor: "pointer",
-                  padding: "10px 14px",
-                  borderRadius: "8px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  transition: "background 0.2s",
-                }}
-                onClick={async (e) => {
-                  e.stopPropagation();
-                  let url;
-                  try { url = await resolveStorageUrl(lightboxImages[currentImageIndex], lightboxBucket); }
-                  catch { toast.error("File unavailable: check access or try again."); return; }
+  const aiNotes = addressData.ai_translation || "";
+  const shortenAiNotes = embedded && aiNotes.length > 240 && !showFullAiNotes;
+  const aiNotesPreview = shortenAiNotes ? aiNotes.slice(0, 240).replace(/\s+\S*$/, "") + "…" : aiNotes;
 
-                  // Перевірка: якщо телефон - нативне меню, якщо ПК - WhatsApp Web
-                  if (
-                    navigator.share &&
-                    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
-                  ) {
-                    navigator
-                      .share({ title: "Worker Photo", url: url })
-                      .catch((err) => console.log("Share failed:", err));
-                  } else {
-                    navigator.clipboard
-                      .writeText(url)
-                      .then(() => {
-                        toast.success(
-                          "Посилання скопійовано! Відкриваємо WhatsApp...",
-                        );
-                        window.open(
-                          `https://web.whatsapp.com/send?text=${encodeURIComponent("Фото зі звіту: " + url)}`,
-                          "_blank",
-                        );
-                      })
-                      .catch(() => {
-                        window.open(
-                          `https://web.whatsapp.com/send?text=${encodeURIComponent("Фото зі звіту: " + url)}`,
-                          "_blank",
-                        );
-                      });
-                  }
-                }}
-                title="Відправити фото"
-              >
-                <FaShareAlt />
-              </button>
-
-              {/* КНОПКА ЗАВАНТАЖЕННЯ (DOWNLOAD) */}
-              <StorageLink
-                bucket={lightboxBucket}
-                href={lightboxImages[currentImageIndex]}
-                download={`photo_${currentImageIndex}.jpg`}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  background: "rgba(0,0,0,0.6)",
-                  border: "none",
-                  color: "white",
-                  fontSize: "1.2rem",
-                  cursor: "pointer",
-                  padding: "10px 14px",
-                  borderRadius: "8px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  transition: "background 0.2s",
-                  textDecoration: "none",
-                }}
-                title="Завантажити фото на ПК"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <FaDownload />
-              </StorageLink>
-
-              {/* КНОПКА ЗАКРИТТЯ */}
-              <button
-                style={{
-                  background: "rgba(0,0,0,0.6)",
-                  border: "none",
-                  color: "white",
-                  fontSize: "1.2rem",
-                  cursor: "pointer",
-                  padding: "10px 14px",
-                  borderRadius: "8px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  transition: "background 0.2s",
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  closeLightbox();
-                }}
-                title="Закрити"
-              >
-                <FaTimes />
-              </button>
-            </div>
-
-            {lightboxImages.length > 1 && (
-              <button className={styles.navBtnLeft} onClick={showPrevImage}>
-                <FaChevronLeft />
-              </button>
-            )}
-
-            <StorageImage
-              bucket={lightboxBucket}
-              src={lightboxImages[currentImageIndex]}
-              alt="Fullscreen view"
-              style={{
-                transform: `scale(${zoomScale}) translate(${imgPosition.x / zoomScale}px, ${imgPosition.y / zoomScale}px)`,
-              }}
-              onMouseDown={handleMouseDown}
-              onMouseMove={handleMouseMove}
-              onMouseUp={handleMouseUp}
-              onMouseLeave={handleMouseUp}
-              onClick={(e) => e.stopPropagation()}
-            />
-
-            {lightboxImages.length > 1 && (
-              <button className={styles.navBtnRight} onClick={showNextImage}>
-                <FaChevronRight />
-              </button>
-            )}
-
-            {lightboxImages.length > 1 && (
-              <div className={styles.counter}>
-                {currentImageIndex + 1} / {lightboxImages.length}
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className={styles.header}>
-          <button
-            className={commonStyles.buttonSecondary}
-            onClick={embedded ? onClose : () => navigate(-1)}
-            style={{ border: "none" }}
-          >
-            <FaArrowLeft /> {embedded ? "Закрити адресу" : "Back"}
-          </button>
-          {isEditing ? (
-            <input
-              type="text"
-              name="address"
-              value={editedData.address}
-              onChange={handleInputChange}
-              className={styles.titleInput}
-            />
-          ) : (
-            <h1 className={styles.pageTitle}>{addressData.address}</h1>
-          )}
-          <button
-            className={commonStyles.buttonPrimary}
-            onClick={() =>
-              isEditing ? handleSaveChanges() : setIsEditing(true)
-            }
-          >
-            {isEditing ? <FaCheck /> : <FaEdit />} {isEditing ? "Save" : "Edit"}
-          </button>
-        </div>
-
-        <div className={styles.detailsGrid}>
-          <div className={styles.gridColumn}>
+  const renderProjectDetails = (sections = "all") => (
+    <div className={embedded ? styles.embeddedDetailGrid : styles.detailsGrid}>
+          {sections !== "extras" && <div className={embedded ? styles.embeddedPrimaryGrid : styles.gridColumn}>
             <div className={styles.detailCard}>
               <h3>General Project Details</h3>
               <div className={styles.cardContentWrapper}>
@@ -769,7 +587,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onClose, onSaved, focusWorkId }
               </div>
             </div>
 
-            {(uniqueOriginals.length > 0 ||
+            {(embedded || uniqueOriginals.length > 0 ||
               addressData.ai_translation ||
               isEditing) && (
               <div className={styles.detailCard}>
@@ -843,10 +661,15 @@ const AddressDetailsPage = ({ embeddedAddressId, onClose, onSaved, focusWorkId }
                       />
                     ) : (
                       <div className={styles.aiNotesBox}>
-                        {addressData.ai_translation ? (
-                          <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>
-                            {addressData.ai_translation}
-                          </p>
+                        {aiNotes ? (
+                          <>
+                            <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{aiNotesPreview}</p>
+                            {embedded && aiNotes.length > 240 && <button type="button"
+                              className={styles.embeddedNotesToggle} aria-expanded={showFullAiNotes}
+                              onClick={() => setShowFullAiNotes(value => !value)}>
+                              {showFullAiNotes ? "Згорнути текст" : "Показати весь текст"}
+                            </button>}
+                          </>
                         ) : (
                           <span className={styles.noItemsMessage}>
                             No AI instructions available.
@@ -858,9 +681,9 @@ const AddressDetailsPage = ({ embeddedAddressId, onClose, onSaved, focusWorkId }
                 </div>
               </div>
             )}
-          </div>
+          </div>}
 
-          <div className={styles.gridColumn}>
+          {sections !== "primary" && <div className={styles.gridColumn}>
             <div className={styles.detailCard}>
               <h3>Worker Daily Reports</h3>
               <div className={styles.cardContentWrapper}>
@@ -1178,10 +1001,12 @@ const AddressDetailsPage = ({ embeddedAddressId, onClose, onSaved, focusWorkId }
                 <MaterialsManager addressId={addressId} />
               </div>
             </div>
-          </div>
+          </div>}
         </div>
+  );
 
-        <div className={styles.fullWidthSection}>
+  const workSection = (
+    <div className={styles.fullWidthSection}>
           <div className={styles.detailCard}>
             <h3>Work Types & Payments</h3>
             <div className={styles.cardContentWrapper}>
@@ -1194,6 +1019,207 @@ const AddressDetailsPage = ({ embeddedAddressId, onClose, onSaved, focusWorkId }
             </div>
           </div>
         </div>
+  );
+
+  return (
+    <div className={embedded ? styles.embeddedContainer : styles.pageContainer}>
+      <div className={styles.mobileLayout}>
+        {/* === LIGHTBOX З КНОПКАМИ SHARE ТА DOWNLOAD === */}
+        {lightboxImages.length > 0 && (
+          <div
+            className={styles.lightbox}
+            onClick={closeLightbox}
+            onWheel={handleWheel}
+          >
+            <div
+              style={{
+                position: "absolute",
+                top: "20px",
+                right: "20px",
+                display: "flex",
+                gap: "12px",
+                zIndex: 100000,
+              }}
+            >
+              {/* КНОПКА SHARE / WHATSAPP */}
+              <button
+                style={{
+                  background: "rgba(0,0,0,0.6)",
+                  border: "none",
+                  color: "white",
+                  fontSize: "1.2rem",
+                  cursor: "pointer",
+                  padding: "10px 14px",
+                  borderRadius: "8px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  transition: "background 0.2s",
+                }}
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  let url;
+                  try { url = await resolveStorageUrl(lightboxImages[currentImageIndex], lightboxBucket); }
+                  catch { toast.error("File unavailable: check access or try again."); return; }
+
+                  // Перевірка: якщо телефон - нативне меню, якщо ПК - WhatsApp Web
+                  if (
+                    navigator.share &&
+                    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+                  ) {
+                    navigator
+                      .share({ title: "Worker Photo", url: url })
+                      .catch((err) => console.log("Share failed:", err));
+                  } else {
+                    navigator.clipboard
+                      .writeText(url)
+                      .then(() => {
+                        toast.success(
+                          "Посилання скопійовано! Відкриваємо WhatsApp...",
+                        );
+                        window.open(
+                          `https://web.whatsapp.com/send?text=${encodeURIComponent("Фото зі звіту: " + url)}`,
+                          "_blank",
+                        );
+                      })
+                      .catch(() => {
+                        window.open(
+                          `https://web.whatsapp.com/send?text=${encodeURIComponent("Фото зі звіту: " + url)}`,
+                          "_blank",
+                        );
+                      });
+                  }
+                }}
+                title="Відправити фото"
+              >
+                <FaShareAlt />
+              </button>
+
+              {/* КНОПКА ЗАВАНТАЖЕННЯ (DOWNLOAD) */}
+              <StorageLink
+                bucket={lightboxBucket}
+                href={lightboxImages[currentImageIndex]}
+                download={`photo_${currentImageIndex}.jpg`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  background: "rgba(0,0,0,0.6)",
+                  border: "none",
+                  color: "white",
+                  fontSize: "1.2rem",
+                  cursor: "pointer",
+                  padding: "10px 14px",
+                  borderRadius: "8px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  transition: "background 0.2s",
+                  textDecoration: "none",
+                }}
+                title="Завантажити фото на ПК"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <FaDownload />
+              </StorageLink>
+
+              {/* КНОПКА ЗАКРИТТЯ */}
+              <button
+                style={{
+                  background: "rgba(0,0,0,0.6)",
+                  border: "none",
+                  color: "white",
+                  fontSize: "1.2rem",
+                  cursor: "pointer",
+                  padding: "10px 14px",
+                  borderRadius: "8px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  transition: "background 0.2s",
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeLightbox();
+                }}
+                title="Закрити"
+              >
+                <FaTimes />
+              </button>
+            </div>
+
+            {lightboxImages.length > 1 && (
+              <button className={styles.navBtnLeft} onClick={showPrevImage}>
+                <FaChevronLeft />
+              </button>
+            )}
+
+            <StorageImage
+              bucket={lightboxBucket}
+              src={lightboxImages[currentImageIndex]}
+              alt="Fullscreen view"
+              style={{
+                transform: `scale(${zoomScale}) translate(${imgPosition.x / zoomScale}px, ${imgPosition.y / zoomScale}px)`,
+              }}
+              onMouseDown={handleMouseDown}
+              onMouseMove={handleMouseMove}
+              onMouseUp={handleMouseUp}
+              onMouseLeave={handleMouseUp}
+              onClick={(e) => e.stopPropagation()}
+            />
+
+            {lightboxImages.length > 1 && (
+              <button className={styles.navBtnRight} onClick={showNextImage}>
+                <FaChevronRight />
+              </button>
+            )}
+
+            {lightboxImages.length > 1 && (
+              <div className={styles.counter}>
+                {currentImageIndex + 1} / {lightboxImages.length}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className={styles.header}>
+          {!embedded && (
+            <button className={commonStyles.buttonSecondary} onClick={() => navigate(-1)} style={{ border: "none" }}>
+              <FaArrowLeft /> Back
+            </button>
+          )}
+          {isEditing ? (
+            <input
+              type="text"
+              name="address"
+              value={editedData.address}
+              onChange={handleInputChange}
+              className={styles.titleInput}
+            />
+          ) : (
+            <h1 className={styles.pageTitle}>{addressData.address}</h1>
+          )}
+          <button
+            className={commonStyles.buttonPrimary}
+            onClick={() =>
+              isEditing ? handleSaveChanges() : setIsEditing(true)
+            }
+          >
+            {isEditing ? <FaCheck /> : <FaEdit />} {isEditing ? "Save" : "Edit"}
+          </button>
+        </div>
+
+        {embedded && workSection}
+        {embedded ? (
+          <>
+            {renderProjectDetails("primary")}
+            <details className={styles.embeddedExtras}>
+              <summary>Інші файли, матеріали й звіти</summary>
+              {renderProjectDetails("extras")}
+            </details>
+          </>
+        ) : renderProjectDetails()}
+
+        {!embedded && workSection}
       </div>
     </div>
   );

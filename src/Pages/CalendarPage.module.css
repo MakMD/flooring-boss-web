@@ -402,7 +402,18 @@
   font-size: 12px;
   font-weight: 700;
 }
-.inlineAddress { min-width: 0; margin-top: 16px; scroll-margin-top: var(--calendar-content-top, 160px); }
+.inlineAddress {
+  min-width: 0;
+  margin-top: 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+.inlineAddress .inlineNavigation {
+  padding: 8px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--color-border);
+}
 .inlineNavigation { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .inlineNavigation button, .previewActions > button {
   min-height: 44px;
@@ -412,4 +423,14 @@
   border: 1px solid var(--color-border);
   border-radius: 8px;
   cursor: pointer;
+}
+
+.inlineAddress .inlineNavigation { gap: 6px; background: var(--color-background); border-radius: 12px 12px 0 0; }
+.inlineNavigation button { font: inherit; font-size: .8rem; }
+.inlineNavigation button:last-child { margin-left: auto; }
+.inlineNavigation button:not(:disabled):hover { border-color: var(--color-primary); }
+@media (max-width: 480px) {
+  .inlineAddress .inlineNavigation { display: grid; grid-template-columns: 1fr 1fr auto; }
+  .inlineNavigation button { min-width: 0; padding-inline: 6px; line-height: 1.3; }
+  .inlineNavigation button:last-child { margin-left: 0; }
 }

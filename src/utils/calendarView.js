@@ -1,3 +1,5 @@
+import { hasCrew } from "./workAssignments.js";
+import { activeWorkAssignmentsOnDay } from "./workAssignments.js";
 import { calendarWorkRows } from "./calendarWork.js";
 import { assignmentWindow } from "./activeAssignments.js";
 
@@ -25,9 +27,12 @@ export function calendarDays(key, mode = "week") {
 export function calendarWorkers(event) {
   const names = new Map();
   for (const work of event.work_types || []) {
-    if (work.person_id != null) {
-      const person = Array.isArray(work.people) ? work.people[0] : work.people;
-      const key = String(work.person_id);
+    const assignments = hasCrew(work)
+      ? activeWorkAssignmentsOnDay(work, event.calendarDay || event.date)
+      : work.person_id == null ? [] : [work];
+    for (const assignment of assignments) {
+      const person = Array.isArray(assignment.people) ? assignment.people[0] : assignment.people;
+      const key = String(assignment.person_id);
       const name = person?.name?.trim();
       if (name || !names.has(key)) names.set(key, name || "Призначено — ім’я недоступне");
     }
@@ -35,17 +40,19 @@ export function calendarWorkers(event) {
   return [...names.values()];
 }
 
-export function calendarSummary(events) {
+export function calendarSummary(events, days) {
   return {
     total: events.length,
     // Retain the existing Ready exclusion from the assignment badge.
-    unassigned: events.filter(calendarUnassigned).length,
+    unassigned: events.filter(event => calendarUnassigned(event, days)).length,
   };
 }
 
-export function calendarUnassigned(event) {
+export function calendarUnassigned(event, days) {
   return !["Ready", "Completed"].includes(event.status) &&
-    !(event.work_types || []).some((work) => work.person_id != null);
+    !(days?.length
+      ? days.some(calendarDay => calendarWorkers({ ...event, calendarDay }).length > 0)
+      : calendarWorkers(event).length > 0);
 }
 
 // Split only an explicit trailing city; never discard unit or street text.
@@ -55,7 +62,7 @@ export function calendarAddress(address) {
   return match ? { street: match[1], city: match[2] } : { street: full, city: "" };
 }
 
-export function filterCalendarEvents(events, { projectTab, searchQuery, selectedBuilder, selectedStore, selectedStatus, onlyUnassigned = false }) {
+export function filterCalendarEvents(events, { projectTab, searchQuery, selectedBuilder, selectedStore, selectedStatus, onlyUnassigned = false, days }) {
   const query = searchQuery.toLowerCase().trim();
   return events.filter((event) => event.project_type === projectTab &&
     (!query || [event.address, event.builders?.name, event.stores?.name, event.work_order_number,
@@ -64,5 +71,12 @@ export function filterCalendarEvents(events, { projectTab, searchQuery, selected
     (selectedBuilder === "All" || event.builders?.name === selectedBuilder) &&
     (selectedStore === "All" || event.stores?.name === selectedStore) &&
     (selectedStatus === "All" || event.status === selectedStatus) &&
-    (!onlyUnassigned || calendarUnassigned(event)));
+    (!onlyUnassigned || calendarUnassigned(event, days)));
+}
+
+
+export function calendarProjectsOnDay(events, date) {
+  return events.filter(event => event.date === date || (event.work_types ?? []).some(work =>
+    hasCrew(work) && activeWorkAssignmentsOnDay(work, date).length > 0,
+  )).map(event => ({ ...event, calendarDay: date }));
 }

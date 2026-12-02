@@ -1,6 +1,7 @@
+import { scanTranslation } from "../utils/scanTranslation.js";
 import { withWorkTypeArchive } from "../utils/workTypeArchive.js";
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { supabase } from "../supabaseClient";
 import { useAdminLists } from "../hooks/useAdminLists";
@@ -124,6 +125,7 @@ const AddressListPage = () => {
   const [isEditing, setIsEditing] = useState(false);
   const [editedAddresses, setEditedAddresses] = useState({});
   const [isAddFormOpen, setIsAddFormOpen] = useState(false);
+  const [createdProject, setCreatedProject] = useState(null);
 
   const [isScanning, setIsScanning] = useState(false);
   const [selectedFilesToScan, setSelectedFilesToScan] = useState([]);
@@ -275,6 +277,7 @@ const AddressListPage = () => {
       setSelectedFilesToScan([]);
       setDuplicateWarning(null);
     }
+    if (!isAddFormOpen) setCreatedProject(null);
     setIsAddFormOpen(!isAddFormOpen);
   };
 
@@ -389,8 +392,9 @@ const AddressListPage = () => {
       return;
     }
 
-    if (values.pending_work_types && values.pending_work_types.length > 0) {
-      let addedCount = 0;
+    let addedCount = 0;
+    const workCount = values.pending_work_types?.length ?? 0;
+    if (workCount > 0) {
 
       for (const wt of values.pending_work_types) {
         let templateId = null;
@@ -468,6 +472,7 @@ const AddressListPage = () => {
       toast.success("Project created successfully!");
     }
 
+    setCreatedProject({ id: newAddressData.id, name: newAddressData.address || values.address, addedCount, workCount });
     resetForm();
     setIsAddFormOpen(false);
     setSelectedFilesToScan([]);
@@ -595,9 +600,11 @@ const AddressListPage = () => {
       if (data.date) setFieldValue("date", data.date);
       if (data.total_amount) setFieldValue("total_amount", data.total_amount);
 
-      const translationText =
-        data.ai_translation || data.instructions || data.notes || "";
-      setFieldValue("ai_translation", translationText);
+      const translation = scanTranslation(data);
+      setFieldValue("ai_translation", translation.text);
+      if (translation.needsReview) {
+        toast("Перевірте примітки: для частини тексту потрібен український переклад.", { icon: "⚠️" });
+      }
 
       let extractedWorks = [];
       if (data.work_types && Array.isArray(data.work_types)) {
@@ -959,8 +966,8 @@ const AddressListPage = () => {
 
         {duplicateWarning && (
           <div className={styles.duplicateWarningOverlay}>
-            <div className={styles.duplicateWarningBox}>
-              <h3 style={{ color: "#b45309", marginTop: 0 }}>
+            <div className={styles.duplicateWarningBox} role="alertdialog" aria-modal="true" aria-labelledby="project-duplicate-title">
+              <h3 id="project-duplicate-title" style={{ color: "#b45309", marginTop: 0 }}>
                 ⚠️ Увага: Work Order вже існує!
               </h3>
               <p>В системі знайдено проект з таким самим номером WO:</p>
@@ -1012,9 +1019,20 @@ const AddressListPage = () => {
           </div>
         )}
 
+        {createdProject && <div className={styles.projectReceipt} role="status">
+          <span>Project saved: {createdProject.name}</span>
+          {createdProject.addedCount < createdProject.workCount && (
+            <span>Only {createdProject.addedCount} of {createdProject.workCount} scanned work items were saved. Review the saved project.</span>
+          )}
+          <Link to={"/address/" + createdProject.id}>Open saved project</Link>
+        </div>}
+
         {isAddFormOpen && !duplicateWarning && (
           <div className={styles.addFormSection}>
-            <div className={styles.sectionHeaderForm}>Create New Project</div>
+            <div id="new-project-title" className={styles.sectionHeaderForm}>Create New Project</div>
+            <p id="new-project-help" className={styles.projectFormHelp}>
+              Address and project date are required. Services also need a time. Leave unknown optional fields blank.
+            </p>
             <Formik
               initialValues={{
                 project_type: "Address",
@@ -1035,13 +1053,14 @@ const AddressListPage = () => {
               validationSchema={AddProjectSchema}
               onSubmit={handleAddAddress}
             >
-              {({ isSubmitting, values, setFieldValue }) => (
-                <Form className={styles.addForm}>
+              {({ isSubmitting, values, setFieldValue, errors, touched }) => (
+                <Form className={styles.addForm} aria-labelledby="new-project-title" aria-describedby="new-project-help" aria-busy={isSubmitting}>
                   <div className={styles.formRow}>
                     <div className={styles.inputGroup}>
-                      <label>Type</label>
+                      <label htmlFor="new-project-project_type">Type</label>
                       <Field
                         as="select"
+                        id="new-project-project_type"
                         name="project_type"
                         className={styles.formInput}
                       >
@@ -1050,18 +1069,20 @@ const AddressListPage = () => {
                       </Field>
                     </div>
                     <div className={styles.inputGroup}>
-                      <label>WO Number</label>
+                      <label htmlFor="new-project-work_order_number">WO Number</label>
                       <Field
                         type="text"
+                        id="new-project-work_order_number"
                         name="work_order_number"
                         placeholder="e.g. 47174-1"
                         className={styles.formInput}
                       />
                     </div>
                     <div className={styles.inputGroup}>
-                      <label>Builder</label>
+                      <label htmlFor="new-project-builder_id">Builder</label>
                       <Field
                         as="select"
+                        id="new-project-builder_id"
                         name="builder_id"
                         className={styles.formInput}
                       >
@@ -1074,9 +1095,10 @@ const AddressListPage = () => {
                       </Field>
                     </div>
                     <div className={styles.inputGroup}>
-                      <label>Store</label>
+                      <label htmlFor="new-project-store_id">Store</label>
                       <Field
                         as="select"
+                        id="new-project-store_id"
                         name="store_id"
                         className={styles.formInput}
                       >
@@ -1091,35 +1113,41 @@ const AddressListPage = () => {
                   </div>
                   <div className={styles.formRow}>
                     <div className={styles.inputGroup}>
-                      <label>Address / Service Name</label>
+                      <label htmlFor="new-project-address">Address / Service Name</label>
                       <Field
                         type="text"
+                        id="new-project-address" aria-required="true" aria-invalid={Boolean(touched.address && errors.address)} aria-describedby="new-project-address-error"
                         name="address"
                         placeholder="Job site address or service name"
                         className={styles.formInput}
                       />
                       <ErrorMessage
                         name="address"
+                        id="new-project-address-error"
                         component="div"
                         className={styles.errorMessage}
                       />
                     </div>
                     <div className={styles.inputGroup}>
-                      <label>Date</label>
+                      <label htmlFor="new-project-date">Date</label>
                       <Field
                         type="date"
+                        id="new-project-date" aria-required="true" aria-invalid={Boolean(touched.date && errors.date)} aria-describedby="new-project-date-error"
                         name="date"
                         className={styles.formInput}
                       />
+                      <ErrorMessage name="date" id="new-project-date-error" component="div" className={styles.errorMessage} />
                     </div>
                     {values.project_type === "Service" && (
                       <div className={styles.inputGroup}>
-                        <label>Time</label>
+                        <label htmlFor="new-project-time">Time</label>
                         <Field
                           type="time"
-                          name="time"
+                          id="new-project-time" aria-required="true" aria-invalid={Boolean(touched.time && errors.time)} aria-describedby="new-project-time-error"
+                        name="time"
                           className={styles.formInput}
                         />
+                      <ErrorMessage name="time" id="new-project-time-error" component="div" className={styles.errorMessage} />
                       </div>
                     )}
                   </div>
@@ -1129,9 +1157,10 @@ const AddressListPage = () => {
                       className={styles.inputGroup}
                       style={{ width: "100%" }}
                     >
-                      <label>Total Amount</label>
+                      <label htmlFor="new-project-total_amount">Total Amount</label>
                       <Field
                         type="number"
+                        id="new-project-total_amount"
                         name="total_amount"
                         placeholder="0.00"
                         className={styles.formInput}
@@ -1149,10 +1178,11 @@ const AddressListPage = () => {
                     className={styles.inputGroup}
                     style={{ marginTop: "8px" }}
                   >
-                    <label>AI Instructions / Notes</label>
+                    <label htmlFor="new-project-ai_translation">AI Instructions / Notes</label>
                     <Field
                       as="textarea"
-                      name="ai_translation"
+                      id="new-project-ai_translation"
+                        name="ai_translation"
                       placeholder="AI will put translation and instructions here..."
                       className={styles.formInput}
                       style={{ minHeight: "80px", resize: "vertical" }}
@@ -1378,7 +1408,7 @@ const AddressListPage = () => {
                         gap: "8px",
                       }}
                     >
-                      <FaPlus /> Save Project
+                      <FaPlus aria-hidden="true" /> {isSubmitting ? "Saving Project…" : "Save Project"}
                     </button>
                   </div>
                 </Form>

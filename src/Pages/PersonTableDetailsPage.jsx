@@ -209,8 +209,9 @@ const PersonTableDetailsPage = () => {
     doc.text(title, 14, 20);
 
     // Підготовка даних таблиці
-    const tableColumn = ["DATE", "ADDRESS", "WORK TYPE", "AMOUNT"];
-    const tableRows = invoices.map((inv) => [
+    const tableColumn = ["#", "DATE", "ADDRESS", "WORK TYPE", "AMOUNT"];
+    const tableRows = invoices.map((inv, index) => [
+      index + 1,
       inv.date,
       inv.address,
       inv.work_types?.work_type_templates?.name || "-",
@@ -239,10 +240,11 @@ const PersonTableDetailsPage = () => {
         lineColor: [220, 220, 220],
       },
       columnStyles: {
-        0: { cellWidth: 28 }, // Date
-        1: { cellWidth: "auto" }, // Address (тягнеться)
-        2: { cellWidth: 50 }, // Work Type (розширено)
-        3: { cellWidth: 28, halign: "right" }, // Amount (вирівняно вправо)
+        0: { cellWidth: 12, halign: "right" },
+        1: { cellWidth: 28 }, // Date
+        2: { cellWidth: "auto" }, // Address (тягнеться)
+        3: { cellWidth: 50 }, // Work Type (розширено)
+        4: { cellWidth: 28, halign: "right" }, // Amount (вирівняно вправо)
       },
       margin: { top: 30, left: 14, right: 14 },
     });
@@ -383,6 +385,7 @@ const PersonTableDetailsPage = () => {
                   <table className={styles.invoiceTable}>
                     <thead>
                       <tr>
+                        <th scope="col" aria-label="Row number">#</th>
                         <th>Date</th>
                         <th>Address</th>
                         <th>Builder</th>
@@ -393,8 +396,9 @@ const PersonTableDetailsPage = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {invoices.map((invoice) => (
+                      {invoices.map((invoice, index) => (
                         <tr key={invoice.id}>
+                          <td data-label="#">{index + 1}</td>
                           <td data-label="Date">
                             {isEditing ? (
                               <input
@@ -465,7 +469,7 @@ const PersonTableDetailsPage = () => {
                     {/* Підсумок залишаємо лише для екрану */}
                     <tfoot>
                       <tr className={styles.totalRow}>
-                        <td colSpan="4" className={styles.emptyCell}></td>
+                        <td colSpan="5" className={styles.emptyCell}></td>
                         <td className={styles.totalLabel}>SUBTOTAL:</td>
                         <td className={styles.totalValue}>
                           ${totals.baseTotal.toFixed(2)}
@@ -474,7 +478,7 @@ const PersonTableDetailsPage = () => {
                       </tr>
                       {person.has_holdback && (
                         <tr className={styles.totalRow}>
-                          <td colSpan="4" className={styles.emptyCell}></td>
+                          <td colSpan="5" className={styles.emptyCell}></td>
                           <td className={styles.totalLabel}>
                             Holdback Deduction (5%):
                           </td>
@@ -489,7 +493,7 @@ const PersonTableDetailsPage = () => {
                       )}
                       {person.has_wcb && (
                         <tr className={styles.totalRow}>
-                          <td colSpan="4" className={styles.emptyCell}></td>
+                          <td colSpan="5" className={styles.emptyCell}></td>
                           <td className={styles.totalLabel}>
                             WCB Deduction (3%):
                           </td>
@@ -504,7 +508,7 @@ const PersonTableDetailsPage = () => {
                       )}
                       {person.has_gst && (
                         <tr className={styles.totalRow}>
-                          <td colSpan="4" className={styles.emptyCell}></td>
+                          <td colSpan="5" className={styles.emptyCell}></td>
                           <td className={styles.totalLabel}>GST (5%):</td>
                           <td className={styles.totalValue}>
                             +${totals.gstAmount.toFixed(2)}
@@ -513,7 +517,7 @@ const PersonTableDetailsPage = () => {
                         </tr>
                       )}
                       <tr className={styles.finalTotalRow}>
-                        <td colSpan="4" className={styles.emptyCell}></td>
+                        <td colSpan="5" className={styles.emptyCell}></td>
                         <td className={styles.totalLabel}>FINAL PAYOUT:</td>
                         <td className={styles.totalValue}>
                           ${totals.finalTotal.toFixed(2)}

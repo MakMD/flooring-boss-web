@@ -14,7 +14,7 @@ export default function Preview() {
       <button onClick={() => { document.documentElement.dataset.theme = dark ? 'light' : 'dark'; setDark(!dark); }}>Toggle test theme</button>{' '}
       <button onClick={() => { failCalendar(!failed); setFailed(!failed); }}>{failed ? 'Restore mock reads' : 'Fail mock reads'}</button>
     </header>
-    <main><Routes><Route path="/calendar" element={<AssignedWorkers pathname="/calendar" defaultOpen={false}><CalendarPage /></AssignedWorkers>} />
+    <main><Routes><Route path="/calendar" element={<AssignedWorkers pathname="/calendar"><CalendarPage /></AssignedWorkers>} />
       <Route path="/address/:id" element={<><h1>Synthetic project destination</h1><Link to="/calendar">Back to calendar</Link></>} /></Routes></main><Toaster />
   </div></MemoryRouter>;
 }

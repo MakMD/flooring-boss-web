@@ -70,11 +70,11 @@
 .panelHeader {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 10px;
-  background: var(--color-secondary);
-  color: var(--color-primary);
-  border-bottom: 2px solid var(--color-primary);
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  border-bottom: 1px solid var(--color-border);
 }
 .panelHeader h2 {
   display: flex;
@@ -82,7 +82,7 @@
   gap: 8px;
   flex: 1;
   margin: 0;
-  font-size: 0.88rem;
+  font-size: .95rem;
   line-height: 1.4;
 }
 .iconButton {
@@ -95,19 +95,29 @@
   background: transparent;
   color: inherit;
 }
+.panelHeader h2 svg { color: var(--color-primary); flex-shrink: 0; }
+.panelHeader .iconButton:hover:not(:disabled) { background: var(--color-background); }
 .iconButton:disabled { opacity: 0.55; cursor: wait; }
-.caption { margin: 12px 14px; }
+.caption { margin: 0; padding: 10px 14px; background: var(--color-background); border-bottom: 1px solid var(--color-border); }
 .groups { padding: 0 12px 14px; }
 .dayHeading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 16px 0 8px;
-  font-size: 0.83rem;
+  gap: 8px;
+  margin: 14px 0 8px;
+  font-size: .83rem;
 }
 .dayHeading time,
 .dayCount { color: var(--color-text-secondary); font-size: 0.75rem; font-weight: 400; }
-.dayCount { margin-left: 5px; }
+.dayCount {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 2px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-background);
+}
 .list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .task {
   display: flex;
@@ -116,12 +126,13 @@
   gap: 6px;
   padding: 12px;
   border: 1px solid var(--color-border);
-  border-left: 3px solid var(--color-primary);
+  border-left: 2px solid var(--color-primary);
   border-radius: var(--border-radius-md, 8px);
   background: var(--color-background);
   overflow-wrap: anywhere;
   font-size: 0.85rem;
 }
+.task strong { font-weight: 650; }
 .task a { color: var(--color-text-primary); text-decoration: underline; text-underline-offset: 3px; }
 .task a:hover { color: var(--color-primary-hover); }
 .workName { color: var(--color-text-secondary); font-size: 0.8rem; }
@@ -168,3 +179,8 @@
   .expanded { grid-template-columns: minmax(0, 1fr); }
   .period { display: none; }
 }
+
+.taskHeading { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px 10px; width: 100%; }
+.taskHeading strong { flex: 1 1 130px; }
+.taskHeading .status { background: var(--color-surface); }
+.dayHeading > span { text-transform: capitalize; }

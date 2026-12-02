@@ -1,10 +1,17 @@
-export function calendarWorkRows(event) {
+import { activeWorkAssignmentsOnDay, hasCrew, workSchedule } from "./workAssignments.js";
+const workerName = assignment => {
+  const person = Array.isArray(assignment.people) ? assignment.people[0] : assignment.people;
+  return person?.name?.trim() || "Призначено — ім’я недоступне";
+};
+
+export function calendarWorkRows(event, day) {
   return (event.work_types || []).map(work => {
     const template = Array.isArray(work.work_type_templates) ? work.work_type_templates[0] : work.work_type_templates;
-    const person = Array.isArray(work.people) ? work.people[0] : work.people;
+    const assignments = hasCrew(work) ? (day ? activeWorkAssignmentsOnDay(work, day) : workSchedule(work))
+      : work.person_id == null ? [] : [work];
     return { id: work.id, name: template?.name?.trim() || "Назва роботи недоступна",
-      date: work.date || null,
-      worker: work.person_id == null ? "Непризначено" : person?.name?.trim() || "Призначено — ім’я недоступне" };
+      date: hasCrew(work) ? day && assignments.length ? day : null : work.date || null,
+      worker: [...new Map(assignments.map(row => [String(row.person_id), workerName(row)])).values()].join(", ") || "Непризначено" };
   });
 }
 export function calendarWorkSummary(event) {

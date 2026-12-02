@@ -30,9 +30,9 @@ const findOrCreateInvoiceTable = async (personId, date) => {
     .select("id")
     .eq("person_id", personId)
     .eq("name", tableName)
-    .single();
+    .maybeSingle();
 
-  if (findError && findError.code !== "PGRST116") {
+  if (findError) {
     throw findError;
   }
 
@@ -52,52 +52,64 @@ const findOrCreateInvoiceTable = async (personId, date) => {
   return newTable;
 };
 
-export const addWorkTypeAndInvoice = async (workTypeData) => {
-  const { data: newWorkType, error: workTypeError } = await supabase
+async function syncWorkInvoice(work) {
+  const { data: existing, error: lookupError } = await supabase.from("invoices")
+    .select("id").eq("work_type_id", work.id).maybeSingle();
+  if (lookupError) throw lookupError;
+
+  if (!work.person_id) {
+    if (existing) {
+      const { data, error } = await supabase.from("invoices")
+        .delete().eq("id", existing.id).eq("work_type_id", work.id)
+        .select("id").maybeSingle();
+      if (error || !data) throw error || new Error("Invoice deletion was not confirmed.");
+    }
+    return;
+  }
+
+  const { data: address, error: addressError } = await supabase.from("addresses")
+    .select("date, address, store_id").eq("id", work.address_id).single();
+  if (addressError || !address) throw addressError || new Error("Address not found.");
+
+  const date = work.date || address.date;
+  if (!date) throw new Error("A work date is required to place the invoice.");
+  const table = await findOrCreateInvoiceTable(work.person_id, createLocalDate(date));
+  if (!table?.id) throw new Error("Invoice table not found.");
+
+  const fields = { invoice_table_id: table.id, total_income: work.payment_amount, date };
+  const operation = existing
+    ? supabase.from("invoices").update(fields).eq("id", existing.id).eq("work_type_id", work.id)
+    : supabase.from("invoices").insert({
+      ...fields, address: address.address, work_type_id: work.id, store_id: address.store_id,
+    });
+  const { data, error } = await operation.select("id").maybeSingle();
+  if (error || !data) throw error || new Error("Invoice save was not confirmed.");
+}
+
+export const addWorkTypeAndInvoice = async (workTypeData, onWorkSaved) => {
+  const { data: newWorkType, error } = await supabase
     .from("work_types")
     .insert(workTypeData)
     .select("*, work_type_templates(name), people(name)")
     .single();
 
-  if (workTypeError) {
-    toast.error(workTypeError.message);
+  if (error || !newWorkType) {
+    toast.error(error?.message || "Work creation could not be confirmed.");
     return null;
   }
 
-  if (newWorkType.person_id) {
-    const { data: address } = await supabase
-      .from("addresses")
-      .select("date, address, store_id")
-      .eq("id", newWorkType.address_id)
-      .single();
-
-    // РОЗУМНА ДАТА: Беремо дату роботи, якщо немає — дату об'єкта
-    const taskDate = newWorkType.date || address.date;
-
-    const table = await findOrCreateInvoiceTable(
-      newWorkType.person_id,
-      createLocalDate(taskDate),
-    );
-
-    const { error: invoiceError } = await supabase.from("invoices").insert({
-      invoice_table_id: table.id,
-      address: address.address,
-      date: taskDate, // Зберігаємо точну дату в інвойс
-      total_income: newWorkType.payment_amount,
-      work_type_id: newWorkType.id,
-      store_id: address.store_id,
-    });
-
-    if (invoiceError) {
-      toast.error(`Invoice creation failed: ${invoiceError.message}`);
-    }
+  onWorkSaved?.(newWorkType);
+  try {
+    if (newWorkType.person_id) await syncWorkInvoice(newWorkType);
+    toast.success("Work type added!");
+  } catch {
+    toast.error("Work added. Invoice sync failed. Use Save on the existing work to retry.");
   }
-  toast.success("Work type added!");
   return newWorkType;
 };
 
-export const updateWorkTypeAndInvoice = async (workType) => {
-  const { error: workTypeError } = await supabase
+export const updateWorkTypeAndInvoice = async (workType, onWorkSaved) => {
+  const { data: saved, error: workTypeError } = await supabase
     .from("work_types")
     .update({
       work_type_template_id: workType.work_type_template_id,
@@ -106,96 +118,52 @@ export const updateWorkTypeAndInvoice = async (workType) => {
       notes: workType.notes,
       date: workType.date || null, // Зберігаємо нову дату роботи
     })
-    .eq("id", workType.id);
+    .eq("id", workType.id).select("id").maybeSingle();
 
-  if (workTypeError) {
-    toast.error(workTypeError.message);
+  if (workTypeError || !saved) {
+    toast.error(workTypeError?.message || "Work update could not be confirmed.");
     return false;
   }
 
-  const { data: existingInvoice, error: findError } = await supabase
-    .from("invoices")
-    .select("id")
-    .eq("work_type_id", workType.id)
-    .maybeSingle();
-
-  if (findError) {
-    console.error("Error finding invoice:", findError);
+  onWorkSaved?.();
+  try {
+    await syncWorkInvoice(workType);
+    return true;
+  } catch {
+    return false;
   }
-
-  if (!workType.person_id) {
-    if (existingInvoice) {
-      await supabase.from("invoices").delete().eq("id", existingInvoice.id);
-    }
-  } else {
-    const { data: address } = await supabase
-      .from("addresses")
-      .select("date, address, store_id")
-      .eq("id", workType.address_id)
-      .single();
-
-    const taskDate = workType.date || address.date;
-
-    const table = await findOrCreateInvoiceTable(
-      workType.person_id,
-      createLocalDate(taskDate),
-    );
-
-    if (existingInvoice) {
-      const { error: updateInvoiceError } = await supabase
-        .from("invoices")
-        .update({
-          invoice_table_id: table.id,
-          total_income: workType.payment_amount,
-          date: taskDate, // Оновлюємо дату інвойсу (може перекинути його в іншу папку!)
-        })
-        .eq("id", existingInvoice.id);
-
-      if (updateInvoiceError) {
-        toast.error(`Invoice update failed: ${updateInvoiceError.message}`);
-        return false;
-      }
-    } else {
-      const { error: insertInvoiceError } = await supabase
-        .from("invoices")
-        .insert({
-          invoice_table_id: table.id,
-          address: address.address,
-          date: taskDate,
-          total_income: workType.payment_amount,
-          work_type_id: workType.id,
-          store_id: address.store_id,
-        });
-
-      if (insertInvoiceError) {
-        toast.error(`Invoice creation failed: ${insertInvoiceError.message}`);
-        return false;
-      }
-    }
-  }
-
-  return true;
 };
 
 export const deleteWorkTypeAndInvoice = async (workTypeId) => {
-  const { error: invoiceError } = await supabase
-    .from("invoices")
-    .delete()
-    .eq("work_type_id", workTypeId);
-
-  if (invoiceError) {
-    toast.error(`Could not delete associated invoice: ${invoiceError.message}`);
-    return;
+  // Capture the related invoices first. In production the work FK uses ON DELETE SET NULL.
+  const { data: invoices, error: lookupError } = await supabase
+    .from("invoices").select("id").eq("work_type_id", workTypeId);
+  if (lookupError) {
+    toast.error("Could not check the associated invoices. Work was not deleted.");
+    return false;
   }
 
-  const { error: workTypeError } = await supabase
-    .from("work_types")
-    .delete()
-    .eq("id", workTypeId);
-
-  if (workTypeError) {
-    toast.error(workTypeError.message);
-  } else {
-    toast.success("Work type and invoice deleted.");
+  const { data: deleted, error: workTypeError } = await supabase
+    .from("work_types").delete().eq("id", workTypeId).select("id").maybeSingle();
+  if (workTypeError || !deleted) {
+    toast.error("Work deletion was not confirmed. Associated invoices were kept.");
+    return false;
   }
+
+  const ids = (invoices ?? []).map(invoice => invoice.id);
+  if (ids.length) {
+    try {
+      const { data: cleaned, error } = await supabase.from("invoices")
+        .delete().in("id", ids).is("work_type_id", null).select("id");
+      if (error || cleaned?.length !== ids.length) {
+        toast.error("Work deleted. Invoice cleanup was incomplete; review the invoice list.");
+        return true;
+      }
+    } catch {
+      toast.error("Work deleted. Invoice cleanup was incomplete; review the invoice list.");
+      return true;
+    }
+  }
+  toast.success("Work type deleted.");
+  return true;
 };

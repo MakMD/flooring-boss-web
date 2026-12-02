@@ -1,3 +1,5 @@
+import { mergeWorkerSchedule, workerTaskOnDay } from "../utils/workAssignments.js";
+import { readCalendarPages } from "../utils/calendarPagination.js";
 // src/Pages/WorkerPortal.jsx
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { supabase } from "../supabaseClient";
@@ -230,16 +232,23 @@ const WorkerPortal = () => {
         .eq("addresses.is_deleted", false);
 
       if (tasksError) throw tasksError;
-      if (!tasks || tasks.length === 0) {
-        setMyTasks([]);
-        return;
+      let assignments = [];
+      if (import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true") {
+        try {
+          assignments = await readCalendarPages((from, to) => supabase.from("work_assignments")
+            .select("id, start_date, end_date, work_types!inner(id, status, work_type_templates(name), addresses!inner(address, is_deleted, status))")
+            .eq("person_id", targetPersonId).eq("status", "active")
+            .eq("work_types.addresses.is_deleted", false).order("id").range(from, to));
+        } catch {
+          toast.error("Додаткові періоди роботи недоступні.");
+        }
       }
 
-      const { data: buildersData } = await supabase
-        .from("builders")
-        .select("*");
+      const buildersData = tasks?.length
+        ? (await supabase.from("builders").select("*")).data
+        : [];
 
-      const formattedTasks = tasks
+      const formattedTasks = (tasks ?? [])
         .map((task) => {
           const builder = buildersData?.find(
             (b) => b.id === task.addresses?.builder_id,
@@ -278,7 +287,7 @@ const WorkerPortal = () => {
           return new Date(a.date) - new Date(b.date);
         });
 
-      setMyTasks(formattedTasks);
+      setMyTasks(mergeWorkerSchedule(formattedTasks, assignments));
     } catch (error) {
       console.error("Помилка завантаження завдань:", error.message);
       toast.error("Помилка завантаження робіт.");
@@ -587,7 +596,7 @@ const WorkerPortal = () => {
   // ВІДЖЕТ КАЛЕНДАРЯ: ФІЛЬТРАЦІЯ
   const tasksForSelectedDate = useMemo(() => {
     const selectedDateString = format(calendarDate, "yyyy-MM-dd");
-    return myTasks.filter((t) => t.date === selectedDateString);
+    return myTasks.filter((t) => workerTaskOnDay(t, selectedDateString));
   }, [myTasks, calendarDate]);
 
   const filteredDayTasks = useMemo(() => {
@@ -612,7 +621,7 @@ const WorkerPortal = () => {
     <div
       key={task.id}
       className={styles.projectCard}
-      onClick={() => loadTaskData(task)}
+      onClick={task.scheduleOnly ? undefined : () => loadTaskData(task)}
     >
       <div className={styles.cardHeader}>
         <div className={styles.taskTitleGroup}>
@@ -637,22 +646,23 @@ const WorkerPortal = () => {
         </div>
         <div className={styles.infoRow}>
           <FaCalendarAlt className={styles.infoIcon} />
-          <span>{task.date || "Не вказано"}</span>
+          <span>{task.scheduleStart && task.scheduleStart !== task.scheduleEnd
+            ? task.scheduleStart + " – " + task.scheduleEnd : task.scheduleStart || task.date || "Не вказано"}</span>
         </div>
-        <div className={styles.infoRow}>
+        {task.builder_name && <div className={styles.infoRow}>
           <FaBuilding className={styles.infoIcon} />
           <span>{task.builder_name}</span>
-        </div>
+        </div>}
       </div>
 
-      <MdOutlineChevronRight className={styles.chevronIcon} />
+      {!task.scheduleOnly && <MdOutlineChevronRight className={styles.chevronIcon} />}
     </div>
   );
 
   const renderCalendarDay = useCallback(
     (day, date) => {
       const formattedDate = format(date, "yyyy-MM-dd");
-      const jobsOnDay = myTasks.filter((t) => t.date === formattedDate);
+      const jobsOnDay = myTasks.filter((t) => workerTaskOnDay(t, formattedDate));
 
       let status = null;
       if (jobsOnDay.length > 0) {

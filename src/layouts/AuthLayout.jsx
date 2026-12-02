@@ -45,7 +45,6 @@ const AuthLayout = () => {
           <AssignedWorkers
             key={user.id}
             pathname={pathname}
-            defaultOpen={pathname.replace(/\/$/, "") === "/addresses"}
           >
             {page}
           </AssignedWorkers>

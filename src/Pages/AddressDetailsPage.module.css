@@ -510,4 +510,97 @@
 .documentPreview svg { font-size: 42px; color: var(--color-primary); }
 
 .embeddedContainer { min-width: 0; width: 100%; }
-.embeddedContainer .mobileLayout { max-width: none; }
+.embeddedContainer .mobileLayout {
+  max-width: none;
+  min-width: 0;
+  background: var(--color-background);
+  border-radius: 0 0 12px 12px;
+}
+.embeddedContainer .header {
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 0;
+  align-items: center;
+}
+.embeddedContainer .pageTitle {
+  flex: 1 1 200px;
+  min-width: 0;
+  margin: 0;
+  font-size: clamp(1rem, 2.2vw, 1.2rem);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.embeddedContainer .fullWidthSection { padding: 10px 12px 0 !important; }
+.embeddedDetailGrid { min-width: 0; padding: 10px 12px; }
+.embeddedPrimaryGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  align-items: start;
+  gap: 10px;
+}
+.embeddedContainer .detailCard { min-width: 0; box-shadow: none; }
+.embeddedContainer .detailCard > h3 {
+  padding: 8px 10px;
+  color: var(--color-text-primary);
+  background: var(--color-background);
+  border-color: var(--color-border);
+  font-size: .875rem;
+  line-height: 1.4;
+}
+.embeddedContainer .cardContentWrapper { min-width: 0; padding: 10px; gap: 8px; }
+.embeddedContainer .embeddedPrimaryGrid .detailItem {
+  gap: 8px;
+  margin: 0;
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+.embeddedContainer .originalPhoto {
+  width: auto;
+  max-width: 100%;
+  height: 88px;
+  background: var(--color-background);
+  object-fit: contain;
+}
+.embeddedContainer .aiNotesBox {
+  overflow: visible;
+  max-height: none;
+  padding: 8px 10px;
+  font-size: .875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.embeddedExtras {
+  margin: 0 12px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+.embeddedExtras > summary {
+  padding: 10px;
+  color: var(--color-text-secondary);
+  font-size: .875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.embeddedExtras[open] > summary { border-bottom: 1px solid var(--color-border); }
+.embeddedExtras .embeddedDetailGrid { padding: 8px; }
+.embeddedNotesToggle {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.embeddedExtras > summary:focus-visible,
+.embeddedNotesToggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+
+@media (max-width: 480px) {
+  .embeddedContainer .header { padding-inline: 10px; }
+  .embeddedContainer .fullWidthSection { padding-inline: 8px !important; }
+  .embeddedDetailGrid { padding-inline: 8px; }
+  .embeddedExtras { margin-inline: 8px; }
+}

@@ -1,3 +1,4 @@
+import CrewEditor from "./CrewEditor";
 import { withWorkTypeArchive } from "../../utils/workTypeArchive.js";
 // src/components/WorkTypesManager/WorkTypesManager.jsx
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
@@ -128,9 +129,11 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
   const { hash } = useLocation();
   const managerRef = useRef(null);
   const [workTypes, setWorkTypes] = useState([]);
-  useEffect(() => {
+  const saving = useRef(new Set());
+  const refreshAfterSave = () => {
     window.dispatchEvent(new Event("assignments:refresh"));
-  }, [workTypes]);
+    onSaved?.();
+  };
   const [people, setPeople] = useState([]);
   const { workTypeTemplates: loadedTemplates, loading: listsLoading } = useAdminLists();
   const [createdTemplates, setCreatedTemplates] = useState([]);
@@ -288,8 +291,8 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
     const addedWorkType = await addWorkTypeAndInvoice(payload);
 
     if (addedWorkType) {
-      setWorkTypes([...workTypes, addedWorkType]);
-      onSaved?.();
+      setWorkTypes(current => [...current, addedWorkType]);
+      refreshAfterSave();
       toast.success("Роботу здубльовано!");
     } else {
       toast.error("Помилка дублювання.");
@@ -312,23 +315,17 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
       date: newWorkType.date || null,
     };
 
-    const addedWorkType = await addWorkTypeAndInvoice(payload);
-
-    if (addedWorkType) {
-      setWorkTypes([...workTypes, addedWorkType]);
-      onSaved?.();
-
-      if (addedWorkType.person_id) {
-        await sendNotification(addedWorkType.person_id);
-      }
-
+    const addedWorkType = await addWorkTypeAndInvoice(payload, (savedWork) => {
+      setWorkTypes(current => [...current, savedWork]);
+      refreshAfterSave();
       setNewWorkType({
         work_type_template_id: "",
         person_id: "",
         payment_amount: "",
         date: "",
       });
-    }
+    });
+    if (addedWorkType?.person_id) await sendNotification(addedWorkType.person_id);
   };
 
   const handleUpdateWorkType = async (id) => {
@@ -360,24 +357,45 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
       date: workTypeToUpdate.date || null,
     };
 
-    const success = await updateWorkTypeAndInvoice(updatePayload);
-
-    if (success !== false) {
-      toast.success("Work type & invoice updated successfully!");
-      onSaved?.();
-      setVisibleNoteIds((prev) => ({ ...prev, [id]: false }));
-
-      if (updatePayload.person_id && updatePayload.person_id !== oldPersonId) {
-        await sendNotification(updatePayload.person_id);
+    let workSaved = false;
+    try {
+      const invoiceSaved = await updateWorkTypeAndInvoice(updatePayload, () => {
+        workSaved = true;
+        refreshAfterSave();
+      });
+      if (invoiceSaved) {
+        toast.success("Work type & invoice updated successfully!");
+      } else if (workSaved) {
+        toast.error("Work saved. Invoice sync failed; review the invoice.");
       }
-    } else {
-      toast.error("Failed to update work type.");
+      if (workSaved) {
+        setVisibleNoteIds(prev => ({ ...prev, [id]: false }));
+        if (updatePayload.person_id && String(updatePayload.person_id) !== String(oldPersonId)) {
+          await sendNotification(updatePayload.person_id);
+        }
+      }
+    } catch {
+      toast.error(workSaved ? "Work saved. Check the invoice before retrying." : "Failed to update work type.");
     }
   };
 
   const handleDeleteWorkType = async (id) => {
-    await deleteWorkTypeAndInvoice(id);
-    setWorkTypes(workTypes.filter((wt) => wt.id !== id));
+    if (await deleteWorkTypeAndInvoice(id)) {
+      setWorkTypes(current => current.filter(wt => wt.id !== id));
+      refreshAfterSave();
+    }
+  };
+
+  const runOnce = async (key, operation) => {
+    if (saving.current.has(key)) return;
+    saving.current.add(key);
+    try {
+      await operation();
+    } catch {
+      toast.error("The result could not be confirmed. Refresh the project before retrying.");
+    } finally {
+      saving.current.delete(key);
+    }
   };
 
   useEffect(() => {
@@ -385,7 +403,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
     if (loading || listsLoading || !target.startsWith("work-date-")) return;
     const field = document.getElementById(target);
     if (!field || !managerRef.current?.contains(field)) return;
-    field.scrollIntoView({ block: "center" });
+    if (focusWorkId == null) field.scrollIntoView({ block: "center" });
     field.focus({ preventScroll: true });
   }, [hash, addressId, focusWorkId, loading, listsLoading]);
 
@@ -471,7 +489,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
                   <FaRegCommentDots />
                 </button>
                 <button
-                  onClick={() => handleDuplicateWorkType(wt)}
+                  onClick={() => runOnce(wt.id, () => handleDuplicateWorkType(wt))}
                   className={styles.actionBtn}
                   style={{ color: "#6c757d" }}
                   title="Дублювати роботу"
@@ -479,7 +497,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
                   <FaCopy />
                 </button>
                 <button
-                  onClick={() => handleUpdateWorkType(wt.id)}
+                  onClick={() => runOnce(wt.id, () => handleUpdateWorkType(wt.id))}
                   className={styles.actionBtn}
                   style={{ color: "var(--color-primary)" }}
                   title="Зберегти"
@@ -487,7 +505,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
                   <FaSave />
                 </button>
                 <button
-                  onClick={() => handleDeleteWorkType(wt.id)}
+                  onClick={() => runOnce(wt.id, () => handleDeleteWorkType(wt.id))}
                   className={styles.actionBtn}
                   style={{ color: "#dc3545" }}
                   title="Видалити"
@@ -496,6 +514,8 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
                 </button>
               </div>
             </div>
+
+            {import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true" && <CrewEditor work={wt} people={people} onSaved={refreshAfterSave} />}
 
             {/* РЕДАГУВАННЯ ДВОХ ТИПІВ НОТАТОК */}
             {visibleNoteIds[wt.id] ? (
@@ -661,7 +681,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
             className={styles.inputAmount}
           />
 
-          <button onClick={handleAddWorkType} className={styles.addButton}>
+          <button onClick={() => runOnce("add", handleAddWorkType)} className={styles.addButton}>
             <FaPlus /> Add
           </button>
         </div>

@@ -1,3 +1,4 @@
+import { mergeCalendarProjects, readCalendarPages } from "../utils/calendarPagination.js";
 import { createPortal } from "react-dom";
 // src/Pages/CalendarPage.jsx
 import { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef, useContext } from "react";
@@ -36,7 +37,7 @@ import {
 import { supabase } from "../supabaseClient";
 import toast from "react-hot-toast";
 import styles from "./CalendarPage.module.css";
-import { calgaryToday, calendarDate, calendarDays, calendarWorkers, calendarSummary, calendarAddress, calendarUnassigned, filterCalendarEvents } from "../utils/calendarView.js";
+import { calgaryToday, calendarDate, calendarDays, calendarWorkers, calendarProjectsOnDay, calendarSummary, calendarAddress, calendarUnassigned, filterCalendarEvents } from "../utils/calendarView.js";
 
 const InlineAddressDetails = lazy(() => import("./AddressDetailsPage.jsx"));
 
@@ -155,27 +156,54 @@ const CalendarPage = () => {
 
     // Завантажуємо ВСІ події, без фільтрації по типу проекту, щоб порахувати бейджі
     try {
-    const { data, error } = await supabase
-      .from("addresses")
-      .select("*, builders(name), stores(name), work_types(id, date, status, person_id, people(name), work_type_templates(name))")
-      .eq("is_deleted", false)
-      .gte("date", startDate)
-      .lte("date", endDate)
-      .order("date", { ascending: true })
-      .order("service_time", { ascending: true, nullsFirst: false });
-
+    const crewEnabled = import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true";
+    const addressQuery = () => supabase.from("addresses")
+      .select(crewEnabled
+        ? "*, builders(name), stores(name), work_types(id, date, status, person_id, people(name), work_type_templates(name), work_assignments(person_id, start_date, end_date, status, people(name)))"
+        : "*, builders(name), stores(name), work_types(id, date, status, person_id, people(name), work_type_templates(name))")
+      .eq("is_deleted", false);
+    const datedQuery = () => addressQuery().gte("date", startDate).lte("date", endDate)
+      .order("date").order("service_time", { nullsFirst: false });
+    let events;
+    if (crewEnabled) {
+      const [primary, assignments] = await Promise.all([
+        readCalendarPages((from, to) => datedQuery().order("id").range(from, to)),
+        readCalendarPages((from, to) => supabase.from("work_assignments")
+          .select("id, work_types!inner(address_id)").eq("status", "active")
+          .lte("start_date", endDate).gte("end_date", startDate).order("id").range(from, to)),
+      ]);
+      if (request !== requestVersion.current) return;
+      const ids = assignments.map(row => String(row.work_types?.address_id ?? "")).filter(id => /^\d+$/.test(id));
+      events = await mergeCalendarProjects(primary, ids, batch => readCalendarPages((from, to) =>
+        addressQuery().in("id", batch).order("id").range(from, to)));
+      events.sort((a, b) => (a.date || "").localeCompare(b.date || "") ||
+        (a.service_time || "~").localeCompare(b.service_time || "~") ||
+        String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
+    } else {
+      const { data, error } = await datedQuery();
+      if (error) throw error;
+      events = data || [];
+    }
     if (request !== requestVersion.current) return;
-    if (error) throw error;
-    setAllEvents(data || []);
+    setAllEvents(events);
+    setLoadError(false);
     } catch {
       if (request !== requestVersion.current) return;
-      setAllEvents([]);
-      setLoadError(true);
+      if (!background) {
+        setAllEvents([]);
+        setLoadError(true);
+      }
       toast.error("Could not fetch calendar events.");
     } finally {
       if (request === requestVersion.current) setLoading(false);
     }
   }, [selectedDate, viewMode]);
+
+  const refreshCurrentPeriod = useRef(null);
+  useEffect(() => {
+    refreshCurrentPeriod.current = () => fetchEvents({ background: true });
+    return () => { refreshCurrentPeriod.current = null; };
+  }, [fetchEvents]);
 
   useEffect(() => {
     fetchEvents();
@@ -253,9 +281,11 @@ const CalendarPage = () => {
     setCalendarMonth(newDate);
   };
 
+  const dateKey = format(selectedDate, "yyyy-MM-dd");
+  const datesToRender = useMemo(() => calendarDays(dateKey, viewMode), [dateKey, viewMode]);
   const filteredEvents = useMemo(() => filterCalendarEvents(allEvents, {
-    projectTab, searchQuery, selectedBuilder, selectedStore, selectedStatus, onlyUnassigned,
-  }), [allEvents, projectTab, searchQuery, selectedBuilder, selectedStore, selectedStatus, onlyUnassigned]);
+    projectTab, searchQuery, selectedBuilder, selectedStore, selectedStatus, onlyUnassigned, days: datesToRender,
+  }), [allEvents, projectTab, searchQuery, selectedBuilder, selectedStore, selectedStatus, onlyUnassigned, datesToRender]);
 
   const uniqueBuilders = useMemo(
     () =>
@@ -299,8 +329,7 @@ const CalendarPage = () => {
     [allEvents, projectTab],
   );
 
-  const dateKey = format(selectedDate, "yyyy-MM-dd");
-  const datesToRender = useMemo(() => calendarDays(dateKey, viewMode), [dateKey, viewMode]);
+
   useEffect(() => {
     setAssignmentPeriod?.({ start: datesToRender[0], end: datesToRender.at(-1) });
   }, [datesToRender, setAssignmentPeriod]);
@@ -311,7 +340,6 @@ const CalendarPage = () => {
   useEffect(() => { setOpenAddress(null); }, [dateKey, viewMode, projectTab]);
   useEffect(() => {
     if (activeAddressId == null) return;
-    inlinePanel.current?.scrollIntoView({ block: "start" });
     inlinePanel.current?.focus({ preventScroll: true });
   }, [activeAddressId]);
   const openInlineAddress = (id, trigger, workId) => {
@@ -320,12 +348,12 @@ const CalendarPage = () => {
   };
   const closeInlineAddress = () => {
     setOpenAddress(null);
-    addressTrigger.current?.focus();
+    addressTrigger.current?.focus({ preventScroll: true });
   };
   const inlineIndex = filteredEvents.findIndex(event => event.id === activeAddressId);
   const previousAddress = inlineIndex > 0 ? filteredEvents[inlineIndex - 1] : null;
   const nextAddress = inlineIndex >= 0 ? filteredEvents[inlineIndex + 1] : null;
-  const summary = calendarSummary(filteredEvents);
+  const summary = calendarSummary(filteredEvents, datesToRender);
   const todayKey = format(calgaryToday(), "yyyy-MM-dd");
   const addressCount = allEvents.filter((event) => event.project_type === "Address").length;
   const serviceCount = allEvents.filter((event) => event.project_type === "Service").length;
@@ -389,10 +417,13 @@ const CalendarPage = () => {
       period={headerText} category={projectTab === "Service" ? "Сервіси" : "Адреси"} />}
     {loading ? <p className={styles.loadingText}>Loading schedule...</p> : loadError ? <div role="alert" className={styles.empty}>Не вдалося завантажити календар. <button type="button" onClick={fetchEvents}>Спробувати ще раз</button></div> :
       <div className={`${styles.weekRows} ${viewMode === "week" ? styles.fillWeek : ""}`}>{datesToRender.map((key) => <CalendarDay key={key} dateKey={key}
-        events={filteredEvents.filter((event) => event.date === key)} today={key === todayKey}
+        events={calendarProjectsOnDay(filteredEvents, key)} today={key === todayKey}
         showAll={viewMode === "day"} openInline={viewMode === "day" ? openInlineAddress : null} activeId={activeAddressId} />)}</div>}
     {inlineAddress && <section ref={inlinePanel} tabIndex={-1} id="calendar-inline-address"
-      className={styles.inlineAddress} aria-label="Відкрита адреса">
+      className={styles.inlineAddress} aria-label="Відкрита адреса"
+      onKeyDown={event => {
+        if (event.key === "Escape" && !event.defaultPrevented) closeInlineAddress();
+      }}>
       <nav className={styles.inlineNavigation} aria-label="Перемикання між адресами дня">
         <button type="button" disabled={!previousAddress} onClick={() => openInlineAddress(previousAddress.id)}>← Попередня адреса</button>
         <button type="button" disabled={!nextAddress} onClick={() => openInlineAddress(nextAddress.id)}>Наступна адреса →</button>
@@ -400,8 +431,8 @@ const CalendarPage = () => {
       </nav>
       <Suspense fallback={<p role="status">Завантаження адреси…</p>}>
         <InlineAddressDetails key={inlineAddress.id} embeddedAddressId={inlineAddress.id}
-          onClose={closeInlineAddress} focusWorkId={openAddress.workId}
-          onSaved={() => fetchEvents({ background: true })} />
+          focusWorkId={openAddress.workId}
+          onSaved={() => refreshCurrentPeriod.current?.()} />
       </Suspense>
     </section>}
   </section>;
@@ -413,13 +444,13 @@ function CalendarPrint({ events, days, period, category }) {
       <h1>Календар · {category}</h1>
       <p>{period} · Calgary · За поточними фільтрами</p>
       {days.map((day) => {
-        const projects = events.filter((event) => event.date === day);
+        const projects = calendarProjectsOnDay(events, day);
         if (!projects.length) return null;
         return (
           <section key={day}>
-            <h2>Дата ордера · {day}</h2>
+            <h2>Розклад · {day}</h2>
             {projects.map((event) => {
-              const works = calendarWorkRows(event);
+              const works = calendarWorkRows(event, day);
               return (
                 <article key={event.id}>
                   <h3>{event.address || "Адреса не вказана"}</h3>

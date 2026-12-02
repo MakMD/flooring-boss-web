@@ -1,22 +1,35 @@
+import { readCalendarPages } from "../../utils/calendarPagination.js";
+import { assignmentPanelRows } from "../../utils/workAssignments.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FaUsers, FaSyncAlt, FaTimes, FaChevronLeft, FaChevronRight } from "react-icons/fa";
 import { Link } from "react-router-dom";
 import { supabase } from "../../supabaseClient";
-import { activeAssignments, calendarAssignments, assignmentWindow } from "../../utils/activeAssignments";
+import { assignmentOverview, assignmentWindow } from "../../utils/activeAssignments";
 import styles from "./AssignedWorkers.module.css";
 import { AssignedWorkersContext } from "./AssignedWorkersContext";
 
-export default function AssignedWorkers({ children, defaultOpen = false, pathname }) {
+const dateLabel = (date, locale, options) => new Intl.DateTimeFormat(locale, {
+  ...options, timeZone: "UTC",
+}).format(new Date(date + "T12:00:00Z"));
+
+const assignmentStatus = {
+  Assigned: "Призначено",
+  "In Process": "В процесі",
+  "Not Finished": "Не завершено",
+};
+
+export default function AssignedWorkers({ children, pathname }) {
   const calendarDrawer = pathname?.replace(/\/$/, "") === "/calendar";
   const [period, setPeriod] = useState(null);
   const start = calendarDrawer ? period?.start : null;
   const end = calendarDrawer ? period?.end : null;
   const [desktop, setDesktop] = useState(() => window.matchMedia("(min-width: 1101px)").matches);
-  const [expanded, setExpanded] = useState(defaultOpen);
+  const [expanded, setExpanded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [tasks, setTasks] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const scope = calendarDrawer ? String(start) + "/" + String(end) : "today-and-tomorrow";
+  const [result, setResult] = useState(null);
+  const loading = result?.scope !== scope;
+  const error = !loading && result.error;
   const dialog = useRef(null);
   const trigger = useRef(null);
   const closeButton = useRef(null);
@@ -31,35 +44,48 @@ export default function AssignedWorkers({ children, defaultOpen = false, pathnam
     setRefreshing(true);
     try {
       const rows = [];
+      const crewEnabled = import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true";
       const { today, tomorrow } = assignmentWindow();
-      // Include undated jobs for the project-date fallback; filter the effective date below.
-      for (let from = 0; ; from += 500) {
-        let query = supabase
-          .from("work_types")
-          .select(
-            "id, date, status, person_id, people(name), work_type_templates(name), addresses!inner(id, address, date, status, is_deleted)",
-          )
-          .not("person_id", "is", null);
-        query = calendarDrawer ? query.gte("date", start).lte("date", end)
-          : query.or(`and(date.gte.${today},date.lte.${tomorrow}),date.is.null`);
-        const { data, error: fetchError } = await query
-          .or("status.is.null,status.neq.Ready")
-          .eq("addresses.is_deleted", false)
-          .order("id")
-          .range(from, from + 499);
-        if (id !== request.current) return;
-        if (fetchError) throw fetchError;
-        rows.push(...(data || []));
-        if ((data || []).length < 500) break;
+      const fields = "id, date, status, person_id, people(name), work_type_templates(name), addresses!inner(id, address, date, status, is_deleted, work_order_number)";
+      if (crewEnabled) {
+        const firstDay = calendarDrawer ? start : today;
+        const lastDay = calendarDrawer ? end : tomorrow;
+        const scheduleFields = fields + ", work_assignments(person_id, start_date, end_date, status, people(name))";
+        const [legacy, periods] = await Promise.all([
+          readCalendarPages((from, to) => {
+            const query = supabase.from("work_types").select(scheduleFields)
+              .not("person_id", "is", null).eq("addresses.is_deleted", false);
+            return (calendarDrawer ? query.gte("date", firstDay).lte("date", lastDay)
+              : query.or(`and(date.gte.${today},date.lte.${tomorrow}),date.is.null`))
+              .order("id").range(from, to);
+          }),
+          readCalendarPages((from, to) => supabase.from("work_assignments")
+            .select("id, work_types!inner(" + scheduleFields + ")")
+            .eq("status", "active").lte("start_date", lastDay).gte("end_date", firstDay)
+            .eq("work_types.addresses.is_deleted", false).order("id").range(from, to)),
+        ]);
+        rows.push(...assignmentPanelRows(legacy, periods, firstDay, lastDay, !calendarDrawer));
+      } else {
+        // Preserve the old query and its today/tomorrow fallback.
+        for (let from = 0; ; from += 500) {
+          let query = supabase.from("work_types").select(fields).not("person_id", "is", null);
+          query = calendarDrawer ? query.gte("date", start).lte("date", end)
+            : query.or(`and(date.gte.${today},date.lte.${tomorrow}),date.is.null`);
+          const { data, error: fetchError } = await query.or("status.is.null,status.neq.Ready")
+            .eq("addresses.is_deleted", false).order("id").range(from, from + 499);
+          if (id !== request.current) return;
+          if (fetchError) throw fetchError;
+          rows.push(...(data || []));
+          if ((data || []).length < 500) break;
+        }
       }
-      setTasks(calendarDrawer ? calendarAssignments(rows, start, end) : activeAssignments(rows));
-      setError(false);
+      if (id !== request.current) return;
+      setResult({ scope, rows, now: new Date(), error: false });
     } catch {
-      if (id === request.current) setError(true);
+      if (id === request.current) setResult({ scope, rows: [], now: new Date(), error: true });
     } finally {
       if (id === request.current) {
         inFlight.current = false;
-        setLoading(false);
         setRefreshing(false);
         if (pendingRefresh.current) {
           pendingRefresh.current = false;
@@ -67,12 +93,12 @@ export default function AssignedWorkers({ children, defaultOpen = false, pathnam
         }
       }
     }
-  }, [calendarDrawer, start, end]);
+  }, [calendarDrawer, scope, start, end]);
 
   useEffect(() => {
-    setExpanded(defaultOpen);
+    setExpanded(false);
     dialog.current?.close();
-  }, [pathname, defaultOpen]);
+  }, [pathname]);
 
   useEffect(() => {
     const channel = supabase
@@ -109,56 +135,62 @@ export default function AssignedWorkers({ children, defaultOpen = false, pathnam
   }, [refresh]);
 
   useEffect(() => {
-    setLoading(true);
-    setTasks([]);
     refresh();
-  }, [refresh, pathname]);
+  }, [refresh]);
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1101px)");
     const onChange = () => {
-      if (!calendarDrawer) dialog.current?.close();
+      if (!calendarDrawer) {
+        dialog.current?.close();
+        setExpanded(false);
+      }
       setDesktop(media.matches);
     };
     media.addEventListener("change", onChange);
     return () => media.removeEventListener("change", onChange);
   }, [calendarDrawer]);
 
-  const { today, tomorrow } = assignmentWindow();
-  const activeTasks = calendarDrawer ? calendarAssignments(tasks, start, end) : activeAssignments(tasks);
-  const periodLabel = start ? (start === end ? start : `${start} – ${end}`) : "…";
-  const groups = calendarDrawer
-    ? [...new Set(activeTasks.map(task => task.date))].map(date => ({ date, label: date }))
-    : [{ date: today, label: "Today" }, { date: tomorrow, label: "Tomorrow" }];
+  const now = loading ? new Date() : result.now;
+  const { today } = assignmentWindow(now);
+  const { count, groups } = assignmentOverview(loading ? [] : result.rows, { start, end, now });
+  const formatPeriodDate = date => dateLabel(date, "uk-UA", { day: "numeric", month: "long", year: "numeric" });
+  const periodLabel = start ? (start === end ? formatPeriodDate(start) : formatPeriodDate(start) + " – " + formatPeriodDate(end)) : "…";
   const content = loading ? (
-    <p className={styles.message} role="status">Loading assignments…</p>
+    <p className={styles.message} role="status">{calendarDrawer ? "Завантаження призначень…" : "Loading assignments…"}</p>
   ) : error ? (
     <div className={styles.message} role="alert">
-      <p>Unable to load assignments.</p>
-      <button className={styles.textButton} onClick={refresh}>Try again</button>
+      <p>{calendarDrawer ? "Не вдалося завантажити призначення." : "Unable to load assignments."}</p>
+      <button className={styles.textButton} onClick={refresh}>{calendarDrawer ? "Повторити" : "Try again"}</button>
     </div>
-  ) : activeTasks.length === 0 ? (
+  ) : count === 0 ? (
     <p className={styles.message}>{calendarDrawer ? "Немає активних призначень за вибраний період." : "No active assignments for today or tomorrow."}</p>
   ) : (
     <div className={styles.groups}>
-      {groups.map(({ date, label }) => {
-        const dayTasks = activeTasks.filter((task) => (calendarDrawer ? task.date : task.date || task.addresses.date) === date);
-        if (!dayTasks.length) return null;
+      {groups.map(({ date, tasks: dayTasks }) => {
+        const label = calendarDrawer
+          ? dateLabel(date, "uk-UA", { weekday: "long" })
+          : date === today ? "Today" : "Tomorrow";
         return (
           <section key={date} aria-label={`${label} assignments`}>
             <h3 className={styles.dayHeading}>
               <span>{label} <span className={styles.dayCount}>{dayTasks.length}</span></span>
-              <time dateTime={date}>{date.slice(5)}</time>
+              <time dateTime={date}>{dateLabel(date, calendarDrawer ? "uk-UA" : "en-CA", { day: "numeric", month: "short" })}</time>
             </h3>
             <ul className={styles.list}>
               {dayTasks.map((task) => (
                 <li key={task.id} className={styles.task}>
-                  <strong>{task.people?.name || "Assigned worker"}</strong>
+                  <div className={styles.taskHeading}>
+                    <strong>{task.people?.name || (calendarDrawer ? "Ім’я недоступне" : "Assigned worker")}</strong>
+                    <span className={styles.status}>{calendarDrawer
+                      ? assignmentStatus[task.status || "Assigned"] || task.status
+                      : task.status || "Assigned"}</span>
+                  </div>
                   <Link to={`/address/${task.addresses.id}`} onClick={() => dialog.current?.close()}>
                     {task.addresses.address}
                   </Link>
                   <span className={styles.workName}>{task.work_type_templates?.name || "Work"}</span>
-                  <span className={styles.status}>{task.status || "Assigned"}</span>
+                  {task.addresses.work_order_number && <span className={styles.workName}>WO #{task.addresses.work_order_number}</span>}
                 </li>
               ))}
             </ul>
@@ -190,7 +222,7 @@ export default function AssignedWorkers({ children, defaultOpen = false, pathnam
           }}>
           <FaUsers aria-hidden="true" />
           <span>{calendarDrawer ? "Виконавці" : "Assigned workers"}</span>
-          {!loading && !error && <span title={calendarDrawer ? "Активні призначення" : undefined} aria-label={calendarDrawer ? `${activeTasks.length} активних призначень` : undefined} className={styles.count}>{activeTasks.length} {calendarDrawer ? "" : activeTasks.length === 1 ? "job" : "jobs"}</span>}
+          {!loading && !error && <span title={calendarDrawer ? "Активні призначення" : undefined} aria-label={calendarDrawer ? `${count} активних призначень` : undefined} className={styles.count}>{count} {calendarDrawer ? "" : count === 1 ? "job" : "jobs"}</span>}
           {inlinePanel && (expanded ? <FaChevronLeft aria-hidden="true" /> : <FaChevronRight aria-hidden="true" />)}
         </button>;
 
@@ -222,7 +254,7 @@ export default function AssignedWorkers({ children, defaultOpen = false, pathnam
       <div className={styles.page}>{children}</div>
 
       {!inlinePanel && <dialog id="assignments-dialog" ref={dialog} className={`${styles.dialog} ${calendarDrawer ? styles.calendarDrawer : ""}`}
-        aria-labelledby="assignments-title" onClose={() => trigger.current?.focus()}
+        aria-labelledby="assignments-title" onClose={() => trigger.current?.focus({ preventScroll: true })}
         onKeyDown={(event) => {
           if (!calendarDrawer || event.key !== "Tab") return;
           const controls = [...event.currentTarget.querySelectorAll('button:not(:disabled), a[href], [tabindex="0"]')];
@@ -234,7 +266,7 @@ export default function AssignedWorkers({ children, defaultOpen = false, pathnam
         }}
         onClick={(event) => { if (event.target === dialog.current) dialog.current.close(); }}>
         <div className={styles.panelHeader}>
-          <h2 id="assignments-title"><FaUsers aria-hidden="true" /> Assigned workers</h2>
+          <h2 id="assignments-title"><FaUsers aria-hidden="true" /> {calendarDrawer ? "Виконавці" : "Assigned workers"}</h2>
           {refreshButton}
           <button ref={closeButton} autoFocus className={styles.iconButton} aria-label="Close assigned workers"
             onClick={() => dialog.current.close()}><FaTimes aria-hidden="true" /></button>
