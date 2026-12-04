@@ -1,0 +1,296 @@
+.workerCalendar {
+  --worker-toolbar: #262525;
+  --worker-gold: #d9b469;
+  --worker-focus: #9d7432;
+  min-width: 0;
+  padding: 0 6px 12px;
+}
+
+.workerCalendar .controls {
+  padding: 0 0 10px;
+}
+
+.workerCalendar .toolbar {
+  display: grid;
+  grid-template-areas: "dates today summary view" "filters filters filters filters";
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 9px 10px 0;
+  border-color: #403b33;
+  border-radius: 11px;
+  background: var(--worker-toolbar);
+  overflow: visible;
+}
+
+.toolbar .dateNavigation {
+  grid-area: dates;
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+
+.toolbar .todayAction {
+  grid-area: today;
+}
+
+.toolbar .summary {
+  grid-area: summary;
+  justify-self: start;
+  margin: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.toolbar .summary > span {
+  border-radius: 20px;
+  padding: 4px 9px;
+  background: #ffffff14;
+  font-size: .8rem;
+}
+
+.toolbar .viewModes {
+  grid-area: view;
+  justify-content: flex-end;
+  margin: 0;
+  gap: 4px;
+}
+
+.toolbar .filters {
+  grid-area: filters;
+  position: relative;
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: 8px;
+  width: auto;
+  margin: 0 -10px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--color-border);
+  border-radius: 0 0 10px 10px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+}
+
+.toolbar .searchButton {
+  min-width: 0;
+  padding-inline: 10px;
+}
+
+.toolbar .searchField {
+  inset: calc(100% + 5px) auto auto 8px;
+  width: min(440px, calc(100% - 16px));
+}
+
+.toolbar .statusFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.workerCalendar .toolbar button[aria-pressed="true"] {
+  border-color: var(--worker-gold);
+  background: var(--worker-gold);
+  color: #24211a;
+}
+
+.workerCalendar .toolbar button:focus-visible,
+.workerCalendar .toolbar input:focus-visible {
+  outline: 2px solid var(--worker-focus);
+  outline-offset: 2px;
+}
+
+.days {
+  gap: 7px;
+}
+
+.days > section {
+  grid-template-columns: 142px minmax(0, 1fr);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+
+.days > section > header {
+  min-height: 0;
+  justify-content: center;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 9px 0 0 9px;
+}
+
+.days > section > header h2 {
+  font-size: 1rem;
+}
+
+.days > section > header > span {
+  font-size: .8rem;
+  color: var(--color-text-secondary);
+}
+
+.days > section > header small {
+  color: #685024;
+}
+
+.days > section:has(header small) > header > span {
+  color: #5a4627;
+}
+
+.days > section > div {
+  display: block;
+  min-width: 0;
+  padding: 5px 8px;
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.days > section:not(:has(article)) > div {
+  display: flex;
+  align-items: center;
+  padding-block: 0;
+}
+
+.days > section:not(:has(article)) > div > [role="region"] {
+  display: none;
+}
+
+.days > section:not(:has(article)) p {
+  padding: 8px 4px;
+}
+
+.days > section > div > [role="region"] {
+  grid-auto-columns: min(100%, clamp(235px, 30%, 300px));
+}
+
+.workerCalendar .workerCard {
+  min-height: 92px;
+}
+
+.workerCard .address {
+  padding-right: 0;
+  line-height: 1.4;
+}
+
+.workerCard .workName {
+  color: var(--color-text-primary);
+  font-size: .82rem;
+  font-weight: 500;
+}
+
+.cardButton {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  align-items: stretch;
+  position: relative;
+  cursor: pointer;
+}
+
+.cardButton .address {
+  padding-inline-end: 16px;
+}
+
+.cardButton::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 15px;
+  inset-inline-end: 12px;
+  width: 6px;
+  height: 6px;
+  border: solid var(--color-text-secondary);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+
+.workerCard .cardFooter {
+  margin-top: auto;
+  padding-top: 5px;
+}
+
+@media (max-width: 767px) {
+  .workerCalendar {
+    padding: 8px 8px 12px;
+  }
+
+  .workerCalendar .toolbar {
+    grid-template-areas: "dates dates dates" "today summary view" "filters filters filters";
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 7px 8px 0;
+  }
+
+  .toolbar .dateNavigation {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+  }
+
+  .toolbar .summary > span {
+    padding: 3px 5px;
+    font-size: .7rem;
+  }
+
+  .toolbar .todayAction > button {
+    padding-inline: 6px;
+    font-size: .75rem;
+  }
+
+  .toolbar .filters {
+    gap: 5px;
+    margin-inline: -8px;
+    padding: 6px 7px;
+  }
+
+  .toolbar .searchButton {
+    padding-inline: 6px;
+    font-size: .75rem;
+  }
+
+  .toolbar .statusFilters {
+    flex: 1;
+    flex-wrap: nowrap;
+  }
+
+  .toolbar .statusFilters > button {
+    flex: 1 0 auto;
+    min-width: 0;
+    padding-inline: 3px;
+    white-space: nowrap;
+    font-size: .72rem;
+  }
+
+  .days > section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .days > section > header {
+    border-radius: 9px 9px 0 0;
+    padding: 8px 10px;
+  }
+
+  .days > section > div {
+    padding: 6px;
+    border-inline-start: 0;
+  }
+
+  .days > section > div > [role="region"] {
+    grid-auto-columns: 100%;
+  }
+
+  .days > section:not(:has(article)) {
+    grid-template-columns: minmax(100px, 35%) minmax(0, 1fr);
+  }
+
+  .days > section:not(:has(article)) > header {
+    border-radius: 9px 0 0 9px;
+  }
+
+  .days > section:not(:has(article)) > div {
+    border-inline-start: 1px solid var(--color-border);
+  }
+}
+.crewNames {
+  color: #4f4533;
+  font-size: .8125rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}

@@ -11,7 +11,21 @@
 }
 
 .hiddenInput {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+
+.hiddenInput:focus-visible + .uploadButton {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.hiddenInput:disabled + .uploadButton {
+  cursor: wait;
+  opacity: .7;
 }
 
 .uploadButton {

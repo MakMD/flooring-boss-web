@@ -5,6 +5,7 @@ import { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef, useC
 import { AssignedWorkersContext } from "../components/AssignedWorkers/AssignedWorkersContext";
 import { needsMaterialPickup } from "../utils/servicePickup.js";
 import CalendarPreview from "../components/CalendarPreview.jsx";
+import CalendarDayRow from "../components/CalendarDayRow.jsx";
 import { calendarWorkSummary, calendarProjectStatus, calendarWorkRows } from "../utils/calendarWork.js";
 import { uk } from "date-fns/locale";
 import { Link } from "react-router-dom";
@@ -473,109 +474,47 @@ function CalendarPrint({ events, days, period, category }) {
   );
 }
 
-const MOBILE_CAROUSEL = "(max-width: 767px)";
-
 function CalendarDay({ dateKey, events, today, showAll, openInline, activeId }) {
-  const grid = useRef(null);
-  const [manuallyExpanded, setManuallyExpanded] = useState(false);
-  const expanded = showAll || manuallyExpanded;
   const [preview, setPreview] = useState(null);
-  const [position, setPosition] = useState({ first: 0, last: 0, current: 1, back: false, next: false });
-  const eventIds = events.map(event => event.id).join(",");
-  useEffect(() => {
-    const element = grid.current;
-    const measure = () => {
-      const mobile = window.matchMedia(MOBILE_CAROUSEL).matches;
-      const current = mobile ? Math.round(element.scrollLeft / Math.max(1, element.clientWidth)) + 1 : 1;
-      const bounds = element.getBoundingClientRect();
-      const visible = [...element.children].map((child, index) => ({ bounds: child.getBoundingClientRect(), index }))
-        .filter(child => child.bounds.right > bounds.left + 2 && child.bounds.left < bounds.right - 2);
-      setPosition({ first: visible.length ? visible[0].index + 1 : 0,
-        last: visible.length ? visible.at(-1).index + 1 : 0,
-        current,
-        back: element.scrollLeft > 4,
-        next: element.scrollLeft + element.clientWidth < element.scrollWidth - 4 });
-    };
-    element.scrollLeft = 0;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    element.addEventListener("scroll", measure, { passive: true });
-    measure();
-    return () => { observer.disconnect(); element.removeEventListener("scroll", measure); };
-  }, [eventIds]);
-  const scrollCards = (direction) => {
-    const element = grid.current;
-    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
-    if (window.matchMedia(MOBILE_CAROUSEL).matches) {
-      const current = Math.round(element.scrollLeft / element.clientWidth);
-      const target = Math.max(0, Math.min(element.children.length - 1, current + direction));
-      element.scrollTo({ left: target * element.clientWidth, behavior });
-      return;
-    }
-    element.scrollBy({ left: direction * element.clientWidth, behavior });
-  };
-  const date = calendarDate(dateKey);
-  return <section className={`${styles.dayRow} ${today ? styles.today : ""}`} aria-label={format(date, "EEEE, MMM d, yyyy")}>
-    <header className={styles.dayLabel}>
-      <h2><time dateTime={dateKey}>{format(date, "EEEEEE, d", { locale: uk })}</time></h2>
-      <span>{events.length} проєктів · {calendarSummary(events).unassigned} непризначених</span>{today && <small>Сьогодні</small>}
-      {!expanded && events.length > 0 && <div className={`${styles.scrollControls} ${!position.back && !position.next ? styles.allVisible : ""}`}>
-        <button type="button" aria-label={`Попередні проєкти ${dateKey}`} aria-controls={`calendar-${dateKey}`} disabled={!position.back} onClick={() => scrollCards(-1)}><FaChevronLeft /></button>
-        <span className={styles.desktopCardRange} aria-live="polite" aria-atomic="true">{position.first}–{position.last} / {events.length}</span>
-        <span className={styles.mobileCardPosition} aria-live="polite" aria-atomic="true">{position.current} / {events.length}</span>
-        <button type="button" aria-label={`Наступні проєкти ${dateKey}`} aria-controls={`calendar-${dateKey}`} disabled={!position.next} onClick={() => scrollCards(1)}><FaChevronRight /></button>
-      </div>}
-      {!showAll && events.length > 1 && <button type="button" className={styles.expandDay} aria-expanded={expanded}
-        aria-controls={"calendar-" + dateKey} onClick={() => setManuallyExpanded(value => !value)}>
-        {expanded ? "Згорнути" : "Усі картки (" + events.length + ")"}
-      </button>}
-    </header>
-    <div className={`${styles.dayBody} ${!expanded && position.next ? styles.hasMoreCards : ""}`}>
-      <div ref={grid} id={`calendar-${dateKey}`} className={`${styles.cardsGrid} ${expanded ? styles.expandedCards : ""} ${!position.back && !position.next ? styles.allVisible : ""}`} tabIndex={events.length ? 0 : undefined}
-        role="region" aria-label={`Проєкти ${dateKey}`} onKeyDown={(event) => {
-          if (!expanded && event.target === event.currentTarget && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
-            event.preventDefault(); scrollCards(event.key === "ArrowLeft" ? -1 : 1);
-          }
-        }}>
-        {events.map((event) => {
-          const workers = calendarWorkers(event);
-          // Only the address/project status marks the whole card complete.
-          const ready = ["Ready", "Completed"].includes(event.status);
-          const address = calendarAddress(event.address);
-          const status = calendarProjectStatus(event.status);
-          return <article key={event.id} className={`${styles.card} ${ready ? styles.ready : event.status === "In Process" ? styles.inProgress : ""}`}><Link className={styles.cardLink} title={event.address}
-            aria-current={event.id === activeId ? "true" : undefined}
-            onClick={openInline ? (click) => {
-              if (click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return;
-              click.preventDefault();
-              openInline(event.id, click.currentTarget);
-            } : undefined} to={`/address/${event.id}`}>
-            <strong className={styles.cardAddress}>{address.street}</strong>
-            {event.id === activeId && <span className={styles.openAddressLabel}>Відкрито</span>}
-            {address.city && <span className={styles.city}>{address.city}</span>}
-            <span className={styles.cardMeta}>WO #{event.work_order_number || "N/A"} · {event.builders?.name || "Unknown Builder"}</span>
-            <span className={styles.store}>{event.stores?.name || "Unknown Store"}{event.project_type === "Service" && ` · Service${event.service_time ? ` · ${event.service_time}` : ""}`}</span>
-            {event.project_type === "Service" && event.notes && <span className={styles.notes}>{event.notes}</span>}
-            {calendarWorkSummary(event) && <span className={styles.workSummary}>{calendarWorkSummary(event)}</span>}
-            <span className={styles.cardFooter}>
-              {needsMaterialPickup(event) && <span className={`${styles.status} ${styles.pickupLabel}`}>Забрати матеріал</span>}
-              <span className={styles.workers}>{workers.length ? workers.map((name, index) => <span key={index} className={styles.worker}><FaUser aria-hidden="true" /> {name}</span>)
-                : calendarUnassigned(event) && <span className={styles.unassignedLabel}>Непризначено</span>}</span>
-              <span title={event.status} className={`${styles.status} ${ready ? styles.statusReady : event.status === "Not Finished" ? styles.statusUnfinished : styles.statusProgress}`}>{ready && <FaCheck aria-hidden="true" />} {status}</span>
-            </span>
-          </Link><button type="button" className={styles.previewButton} aria-label="Швидкий перегляд" title="Швидкий перегляд"
-            onClick={e => setPreview({ event, anchor: e.currentTarget })}><FaEye aria-hidden="true" /></button></article>;
-        })}
-      </div>
-      {!expanded && position.next && <button type="button" className={styles.edgeNext} aria-label={`Гортати далі ${dateKey}`} onClick={() => scrollCards(1)}><FaChevronRight /></button>}
-      {preview && <CalendarPreview event={preview.event} anchor={preview.anchor} onClose={() => setPreview(null)}
+  return (
+    <CalendarDayRow dateKey={dateKey} items={events} today={today} showAll={showAll}
+      summary={events.length + " проєктів · " + calendarSummary(events).unassigned + " непризначених"}
+      renderItem={event => {
+        const workers = calendarWorkers(event);
+        // Only the address/project status marks the whole card complete.
+        const ready = ["Ready", "Completed"].includes(event.status);
+        const address = calendarAddress(event.address);
+        const status = calendarProjectStatus(event.status);
+        return <article key={event.id} className={`${styles.card} ${ready ? styles.ready : event.status === "In Process" ? styles.inProgress : ""}`}><Link className={styles.cardLink} title={event.address}
+          aria-current={event.id === activeId ? "true" : undefined}
+          onClick={openInline ? (click) => {
+            if (click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return;
+            click.preventDefault();
+            openInline(event.id, click.currentTarget);
+          } : undefined} to={`/address/${event.id}`}>
+          <strong className={styles.cardAddress}>{address.street}</strong>
+          {event.id === activeId && <span className={styles.openAddressLabel}>Відкрито</span>}
+          {address.city && <span className={styles.city}>{address.city}</span>}
+          <span className={styles.cardMeta}>WO #{event.work_order_number || "N/A"} · {event.builders?.name || "Unknown Builder"}</span>
+          <span className={styles.store}>{event.stores?.name || "Unknown Store"}{event.project_type === "Service" && ` · Service${event.service_time ? ` · ${event.service_time}` : ""}`}</span>
+          {event.project_type === "Service" && event.notes && <span className={styles.notes}>{event.notes}</span>}
+          {calendarWorkSummary(event) && <span className={styles.workSummary}>{calendarWorkSummary(event)}</span>}
+          <span className={styles.cardFooter}>
+            {needsMaterialPickup(event) && <span className={`${styles.status} ${styles.pickupLabel}`}>Забрати матеріал</span>}
+            <span className={styles.workers}>{workers.length ? workers.map((name, index) => <span key={index} className={styles.worker}><FaUser aria-hidden="true" /> {name}</span>)
+              : calendarUnassigned(event) && <span className={styles.unassignedLabel}>Непризначено</span>}</span>
+            <span title={event.status} className={`${styles.status} ${ready ? styles.statusReady : event.status === "Not Finished" ? styles.statusUnfinished : styles.statusProgress}`}>{ready && <FaCheck aria-hidden="true" />} {status}</span>
+          </span>
+        </Link><button type="button" className={styles.previewButton} aria-label="Швидкий перегляд" title="Швидкий перегляд"
+          onClick={e => setPreview({ event, anchor: e.currentTarget })}><FaEye aria-hidden="true" /></button></article>;
+      }}
+      overlay={preview && <CalendarPreview event={preview.event} anchor={preview.anchor} onClose={() => setPreview(null)}
         onOpenInline={openInline ? (workId) => {
           openInline(preview.event.id, preview.anchor, workId);
           setPreview(null);
         } : undefined} />}
-      {!events.length && <p className={styles.empty}>Немає проєктів за поточними фільтрами.</p>}
-    </div>
-  </section>;
+    />
+  );
 }
 
 export default CalendarPage;

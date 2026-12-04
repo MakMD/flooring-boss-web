@@ -28,6 +28,7 @@ import FileUpload from "../components/FileUpload/FileUpload";
 import { useAdminLists } from "../hooks/useAdminLists";
 import WorkTypesManager from "../components/WorkTypesManager/WorkTypesManager";
 import { StorageImage, StorageLink } from "../components/StorageMedia";
+import { AddressWorkerDailyReports } from "../components/WorkerDailyReport";
 import { resolveStorageUrl } from "../utils/storageUrl";
 import MaterialsManager from "../components/MaterialsManager/MaterialsManager";
 import { fileName as displayFileName, isImageFile } from "../utils/filePresentation.js";
@@ -687,6 +688,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
             <div className={styles.detailCard}>
               <h3>Worker Daily Reports</h3>
               <div className={styles.cardContentWrapper}>
+                <AddressWorkerDailyReports addressId={addressId} />
                 {reports.length > 0 ? (
                   <div className={styles.reportsList}>
                     {reports.map((report) => {

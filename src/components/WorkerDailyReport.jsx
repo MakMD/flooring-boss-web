@@ -1,0 +1,307 @@
+import { useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
+import { supabase } from "../supabaseClient";
+import { StorageImage } from "./StorageMedia";
+import { readCalendarPages } from "../utils/calendarPagination";
+import {
+  dailyReportPayload,
+  workerReportBucket,
+  workerReportColumns,
+  workerReportImageTypes,
+  workerReportPhotoBytes,
+  workerReportPhotoLimit,
+  workerReportTextFields,
+  workerReportToolLimit,
+} from "../utils/workerDailyReport";
+import styles from "./WorkerDailyReport.module.css";
+
+const enabled = import.meta.env.VITE_ENABLE_WORKER_DAILY_REPORTS === "true";
+const blank = {
+  completed_sqft: "", damage: "", materials: "", work_completed: false, sqft_note: "",
+  company_tools: [], materials_shortage: false, materials_shortage_note: "",
+  material_photo_paths: [], tools_returned: "", photo_paths: [], revision: 0,
+};
+
+function ReportPhotos({ paths, onRemove, disabled }) {
+  return paths.length > 0 && (
+    <div className={styles.photos}>
+      {paths.map((path, index) => (
+        <div key={path} className={styles.photo}>
+          <StorageImage bucket={workerReportBucket} src={path} alt={"Фото " + (index + 1)} />
+          {onRemove && <button type="button" disabled={disabled} onClick={() => onRemove(path)}
+            aria-label={"Прибрати фото " + (index + 1)}>×</button>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ReportDetails({ report, admin = false }) {
+  return (
+    <>
+      <dl className={styles.details}>
+        {report.completed_sqft != null && <div>
+          <dt>{admin ? "Completed area" : "Виконана площа"}</dt>
+          <dd>{report.completed_sqft} ft²</dd>
+        </div>}
+        {workerReportTextFields.map(({ name, worker, admin: english }) => report[name] && (
+          <div key={name}><dt>{admin ? english : worker}</dt><dd>{report[name]}</dd></div>
+        ))}
+        {report.work_completed && <div>
+          <dt className={styles.completed}>{admin ? "Worker marked their work complete" : "Працівник позначив свою роботу завершеною"}</dt>
+        </div>}
+        {report.materials_shortage && <div>
+          <dt>{admin ? "Materials shortage" : "Нестача матеріалів"}</dt>
+          <dd>{report.materials_shortage_note}</dd>
+        </div>}
+        {report.company_tools?.length > 0 && <div>
+          <dt>{admin ? "Company tools" : "Інструменти компанії"}</dt>
+          <dd><ul className={styles.reportTools}>{report.company_tools.map(({ name, returned }, index) => (
+            <li key={index}>{name} · {admin ? (returned ? "Returned" : "Not returned") : (returned ? "Повернуто" : "Ще не повернуто")}</li>
+          ))}</ul></dd>
+        </div>}
+        {report.tools_returned && <div>
+          <dt>{admin ? "Earlier tool notes" : "Попередні примітки про інструменти"}</dt><dd>{report.tools_returned}</dd>
+        </div>}
+      </dl>
+      {report.material_photo_paths?.length > 0 && <p className={styles.photoHeading}>{admin ? "Material photos" : "Фото матеріалів"}</p>}
+      <ReportPhotos paths={report.material_photo_paths ?? []} />
+      {report.photo_paths.length > 0 && <p>{admin ? "Earlier photos" : "Попередні фото"}</p>}
+      <ReportPhotos paths={report.photo_paths} />
+    </>
+  );
+}
+
+export default function WorkerDailyReport({ workId, day, workerId, editable, issuedTools, preview = false }) {
+  const [form, setForm] = useState(blank);
+  const [files, setFiles] = useState([]);
+  const [loading, setLoading] = useState(!preview);
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [reload, setReload] = useState(0);
+  const savePending = useRef(false);
+  const uploaded = useRef(new Set());
+  const tools = preview ? [{ name: "", returned: false }] : form.company_tools;
+
+  useEffect(() => {
+    if (preview) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    supabase.from("worker_daily_updates").select(workerReportColumns)
+      .eq("work_type_id", workId).eq("worker_id", workerId).eq("report_day", day)
+      .maybeSingle().then(({ data, error: loadError }) => {
+        if (cancelled) return;
+        setError(loadError);
+        if (!loadError) {
+          setForm(data ? { ...blank, ...data } : blank);
+          setConflict(false);
+        }
+        setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [workId, day, workerId, reload, preview]);
+
+  const change = (name, value) => setForm(previous => ({ ...previous, [name]: value }));
+  const changeTool = (index, value) => setForm(previous => ({
+    ...previous,
+    company_tools: previous.company_tools.map((tool, position) => position === index ? { ...tool, ...value } : tool),
+  }));
+
+  const addFiles = (event) => {
+    const selected = Array.from(event.target.files || []);
+    event.target.value = "";
+    const available = workerReportPhotoLimit - files.length - form.material_photo_paths.length;
+    if (selected.length > available || selected.some(file =>
+      !Object.hasOwn(workerReportImageTypes, file.type) || !file.size || file.size > workerReportPhotoBytes,
+    )) {
+      toast.error("До 8 фото у форматі JPG, PNG, WebP або AVIF, до 8 МБ кожне.");
+      return;
+    }
+    setFiles(previous => [...previous, ...selected.map(file => ({
+      file,
+      path: [workerId, workId, day, crypto.randomUUID() + "." + workerReportImageTypes[file.type]].join("/"),
+    }))]);
+  };
+
+  const save = async (event) => {
+    event.preventDefault();
+    if (preview || !editable || savePending.current || loading || error || conflict) return;
+    savePending.current = true;
+    setSaving(true);
+    try {
+      const payload = dailyReportPayload(form, [...form.material_photo_paths, ...files.map(({ path }) => path)]);
+      const bucket = supabase.storage.from(workerReportBucket);
+      for (const { path, file } of files) {
+        if (uploaded.current.has(path)) continue;
+        const { error: uploadError } = await bucket.upload(path, file);
+        if (uploadError) {
+          const { data } = await bucket.createSignedUrl(path, 60);
+          if (!data?.signedUrl) throw new Error("Не вдалося завантажити фото. Спробуйте ще раз.");
+        }
+        uploaded.current.add(path);
+      }
+      const { data, error: saveError } = await supabase.rpc("save_worker_daily_update_v2", {
+        target_work: workId,
+        target_day: day,
+        expected_revision: form.revision,
+        report_data: payload,
+      });
+      if (saveError?.code === "PT409" || saveError?.code === "40001") {
+        setConflict(true);
+        throw new Error("Звіт уже змінився. Скопіюйте свої правки й оновіть звіт.");
+      }
+      if (saveError || !data) {
+        throw new Error("Не вдалося зберегти звіт. Перевірте призначення або спробуйте ще раз.");
+      }
+      setForm({ ...blank, ...data });
+      setFiles([]);
+      uploaded.current.clear();
+      toast.success("Щоденний звіт збережено.");
+    } catch (saveError) {
+      toast.error(saveError.message);
+    } finally {
+      savePending.current = false;
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className={styles.panel}>
+      <header className={styles.header}>
+        <div><h3>Щоденний звіт</h3><time dateTime={day}>{day}</time></div>
+      {conflict && <button type="button" onClick={() => {
+          setFiles([]);
+          setReload(value => value + 1);
+        }}>
+          Завантажити збережений звіт
+        </button>}
+      </header>
+      {preview && <p className={styles.availability}>
+        Перегляд форми. Збереження щоденних звітів у цьому середовищі ще не ввімкнено.
+      </p>}
+      {loading ? <p role="status">Завантаження звіту…</p> : error ? (
+        <p role="alert">
+          {["PGRST205", "42P01", "42703"].includes(error.code)
+            ? "Щоденні звіти ще недоступні в підключеній базі."
+            : "Не вдалося відкрити звіт."}{" "}
+          <button type="button" onClick={() => setReload(value => value + 1)}>Повторити</button>
+        </p>
+      ) : editable || preview ? (
+        <form className={styles.form} onSubmit={save}>
+          <fieldset disabled={saving || preview} className={styles.fields}>
+            <label className={styles.check}>
+              <input type="checkbox" checked={form.work_completed}
+                onChange={event => change("work_completed", event.target.checked)} />
+              Свою роботу завершено
+            </label>
+            <label>
+              Виконана площа за день (ft²)
+              <input inputMode="decimal" value={form.completed_sqft ?? ""}
+                onChange={event => change("completed_sqft", event.target.value)} placeholder="0" maxLength={12} />
+            </label>
+            {workerReportTextFields.map(({ name, worker, placeholder }) => (
+              <label key={name}>{worker}
+                <textarea value={form[name]} onChange={event => change(name, event.target.value)}
+                  placeholder={placeholder} maxLength={2000} rows={2} />
+              </label>
+            ))}
+            <label className={styles.check}>
+              <input type="checkbox" checked={form.materials_shortage}
+                onChange={event => change("materials_shortage", event.target.checked)} />
+              Нестача матеріалів
+            </label>
+            {(form.materials_shortage || preview) && <label>Примітка про нестачу матеріалів
+              <textarea value={form.materials_shortage_note}
+                onChange={event => change("materials_shortage_note", event.target.value)}
+                placeholder="Яких матеріалів бракує і скільки" required maxLength={2000} rows={2} />
+            </label>}
+            <div className={styles.toolSection} role="group" aria-label="Інструменти компанії">
+              <strong>Інструменти компанії</strong>
+              {issuedTools && <p className={styles.issuedTools}>Видані за профілем: {issuedTools}</p>}
+              {tools.map(({ name, returned }, index) => <div key={index} className={styles.toolRow}>
+                <label>Виданий інструмент
+                  <input value={name} maxLength={120} onChange={event => changeTool(index, { name: event.target.value })} />
+                </label>
+                <label className={styles.check}>
+                  <input type="checkbox" checked={returned} onChange={event => changeTool(index, { returned: event.target.checked })} />
+                  Повернуто
+                </label>
+                <button type="button" aria-label={"Прибрати інструмент " + (index + 1)}
+                  onClick={() => change("company_tools", form.company_tools.filter((_, position) => position !== index))}>×</button>
+              </div>)}
+              <button type="button" disabled={form.company_tools.length >= workerReportToolLimit}
+                onClick={() => change("company_tools", [...form.company_tools, { name: "", returned: false }])}>
+                Додати інструмент
+              </button>
+              {form.tools_returned && <p className={styles.issuedTools}>Попередня примітка: {form.tools_returned}</p>}
+            </div>
+            <label className={styles.fileLabel}>Фото матеріалів
+              <input type="file" accept={Object.keys(workerReportImageTypes).join(",")} multiple onChange={addFiles} />
+            </label>
+            <ReportPhotos paths={form.material_photo_paths} disabled={saving}
+              onRemove={path => change("material_photo_paths", form.material_photo_paths.filter(item => item !== path))} />
+            {form.photo_paths.length > 0 && <div className={styles.toolSection}>
+              <strong>Попередні фото</strong>
+              <ReportPhotos paths={form.photo_paths} />
+            </div>}
+            {files.length > 0 && <ul className={styles.files}>
+              {files.map(({ path, file }) => <li key={path}>
+                <span>{file.name}</span>
+                <button type="button" onClick={() => setFiles(previous => previous.filter(item => item.path !== path))}
+                  aria-label={"Прибрати " + file.name}>×</button>
+              </li>)}
+            </ul>}
+          </fieldset>
+          {conflict && <p role="alert">Звіт змінили в іншій сесії. Збережіть свої правки перед оновленням.</p>}
+          <button type="submit" className={styles.save} disabled={saving || conflict || preview}>
+            {saving ? "Збереження…" : "Зберегти звіт"}
+          </button>
+        </form>
+      ) : form.revision > 0 ? <ReportDetails report={form} /> : <p>Звіту за цей день ще немає.</p>}
+    </section>
+  );
+}
+
+export function AddressWorkerDailyReports({ addressId }) {
+  const [reports, setReports] = useState(null);
+  const [error, setError] = useState(false);
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    if (!enabled || !addressId) return;
+    let cancelled = false;
+    setReports(null);
+    setError(false);
+    readCalendarPages((from, to) => supabase.from("worker_daily_updates")
+      .select(workerReportColumns).eq("address_id", addressId)
+      .order("report_day", { ascending: false }).order("id").range(from, to))
+      .then(data => { if (!cancelled) setReports(data); })
+      .catch(() => { if (!cancelled) setError(true); });
+    return () => { cancelled = true; };
+  }, [addressId, reload]);
+
+  if (!enabled) return null;
+  return (
+    <div className={styles.adminList}>
+      <h4>Daily Progress Reports</h4>
+      {error ? <p role="alert">Could not load reports. <button type="button"
+        onClick={() => setReload(value => value + 1)}>Retry</button></p> :
+        reports === null ? <p role="status">Loading reports…</p> :
+          reports.length === 0 ? <p>No daily progress reports yet.</p> :
+            reports.map(report => (
+              <details key={report.id} className={styles.panel}>
+                <summary>
+                  <span className={styles.reportIdentity}>
+                    <strong>{report.worker_name}</strong>
+                    <span>{report.task_name}</span>
+                  </span>
+                  <time dateTime={report.report_day}>{report.report_day}</time>
+                </summary>
+                <ReportDetails report={report} admin />
+              </details>
+            ))}
+    </div>
+  );
+}

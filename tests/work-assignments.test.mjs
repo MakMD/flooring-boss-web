@@ -105,10 +105,19 @@ test("the worker calendar merges the primary range and preserves the report work
 });
 
 test("an additional worker sees a read-only card even with no legacy jobs", () => {
-  const work = { ...crew, addresses: { address: "Example" }, work_type_templates: { name: "Install" } };
+  const work = {
+    ...crew,
+    addresses: { address: "Example", builders: {
+      name: "Builder", instructions: "Use side door", instruction_image_url: "https://example.com/plan.png",
+    } },
+    work_type_templates: { name: "Install" },
+  };
   const [task] = mergeWorkerSchedule([], [{ ...crew.work_assignments[1], work_types: work }]);
   assert.equal(task.scheduleOnly, true);
   assert.equal(task.address, "Example");
+  assert.equal(task.builder_name, "Builder");
+  assert.equal(task.builder_instructions, "Use side door");
+  assert.equal(task.builder_instruction_image_url, "https://example.com/plan.png");
   assert.equal(task.task_name, "Install");
   assert.equal(workerTaskOnDay(task, "2026-11-17"), true);
   assert.equal(workerTaskOnDay(task, "2026-11-18"), false);

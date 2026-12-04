@@ -106,6 +106,83 @@
   padding: 20px;
 }
 
+.rulesHeader {
+  width: 100%;
+  border: 0;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: 600;
+  text-align: start;
+}
+
+.rulesEditor, .rulesActions {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.rulesEditor {
+  flex-direction: column;
+}
+
+.rulesEditor p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: .875rem;
+}
+
+.rulesEditor label {
+  font-weight: 600;
+}
+
+.rulesEditor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 120px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-md);
+  resize: vertical;
+  font: inherit;
+  color: var(--color-text-primary);
+  background: var(--color-background);
+}
+
+.rulesActions {
+  flex-wrap: wrap;
+}
+
+.rulesSave, .rulesSecondary {
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-md);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rulesSave {
+  color: #241c11;
+  background: var(--color-primary);
+}
+
+.rulesSecondary {
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+}
+
+.rulesSave:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.rulesHeader:focus-visible, .rulesEditor :is(button, textarea):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
 /* --- ПОВНІСТЮ МОБІЛЬНА ВЕРСІЯ --- */
 @media (max-width: 767px) {
   .pageContainer {

@@ -48,6 +48,16 @@ export function assignmentPanelRows(legacy, periods, start, end, allowOrderFallb
 }
 
 
+export function workerBuilderDetails(address) {
+  const builder = address?.builders;
+  return {
+    builder_id: builder?.id,
+    builder_name: builder?.name,
+    builder_instructions: builder?.instructions,
+    builder_instruction_image_url: builder?.instruction_image_url,
+  };
+}
+
 // Legacy workers keep their report and status workflow. Extra workers get a schedule card.
 export function mergeWorkerSchedule(tasks, assignments) {
   const byWork = new Map(tasks.map(task => [String(task.id), task]));
@@ -55,14 +65,21 @@ export function mergeWorkerSchedule(tasks, assignments) {
     const work = assignment.work_types;
     if (!work) continue;
     const key = String(work.id);
-    const dates = { scheduleStart: assignment.start_date, scheduleEnd: assignment.end_date };
     const legacy = byWork.get(key);
+    const dates = { schedulePeriods: [...(legacy?.schedulePeriods ?? []), {
+      start: assignment.start_date,
+      end: assignment.end_date,
+    }] };
     byWork.set(key, legacy ? { ...legacy, ...dates } : {
       ...dates,
       id: work.id,
       date: assignment.start_date,
+      address_id: work.addresses?.id,
       address: work.addresses?.address,
+      ...workerBuilderDetails(work.addresses),
       task_name: work.work_type_templates?.name || "Невідома робота",
+      notes: work.notes,
+      admin_note: work.admin_note,
       status: completed(work.status) || completed(work.addresses?.status) ? "Ready" : work.status || "Assigned",
       scheduleOnly: true,
     });
@@ -71,5 +88,6 @@ export function mergeWorkerSchedule(tasks, assignments) {
 }
 
 export function workerTaskOnDay(task, day) {
-  return dayInPeriod(day, task.scheduleStart ?? task.date, task.scheduleEnd ?? task.date);
+  return task.schedulePeriods?.some(({ start, end }) => dayInPeriod(day, start, end))
+    ?? dayInPeriod(day, task.date, task.date);
 }

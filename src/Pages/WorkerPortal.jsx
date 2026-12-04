@@ -1,45 +1,54 @@
-import { mergeWorkerSchedule, workerTaskOnDay } from "../utils/workAssignments.js";
+import { mergeWorkerSchedule, workerBuilderDetails, workerTaskOnDay } from "../utils/workAssignments.js";
+import { calendarDays } from "../utils/calendarView.js";
 import { readCalendarPages } from "../utils/calendarPagination.js";
+import { fileName, isImageFile } from "../utils/filePresentation.js";
 // src/Pages/WorkerPortal.jsx
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "../supabaseClient";
 import { useAuth } from "../contexts/AuthContext";
 import { Navigate, useParams, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import PhotoUploader from "../components/PhotoUploader/PhotoUploader";
+import WorkerDailyReport from "../components/WorkerDailyReport";
+import WorkerCalendar from "../components/WorkerCalendar";
+import WorkerReference, { BuilderInstructionContent } from "../components/WorkerReference";
 import { StorageLink } from "../components/StorageMedia";
-import DatePicker from "react-datepicker";
-import "react-datepicker/dist/react-datepicker.css";
+import { uk } from "date-fns/locale";
+import { assignmentWindow } from "../utils/activeAssignments";
 import {
   FaClipboardList,
   FaUser,
   FaBell,
   FaArrowLeft,
-  FaMapMarkerAlt,
-  FaSearch,
   FaCheckDouble,
   FaCopy,
   FaWrench,
   FaInfoCircle,
   FaBuilding,
   FaCalendarAlt,
-  FaRegCalendarAlt,
   FaSave,
   FaFileAlt,
-  FaChevronLeft,
-  FaChevronRight,
+  FaFileImage,
+  FaFilePdf,
+  FaExternalLinkAlt,
   FaKey,
   FaToolbox,
 } from "react-icons/fa";
-import { MdOutlineChevronRight } from "react-icons/md";
 import styles from "./WorkerPortal.module.css";
 import {
   format,
   parseISO,
   differenceInHours,
-  addDays,
-  subDays,
 } from "date-fns";
+
+const dailyReportsEnabled = import.meta.env.VITE_ENABLE_WORKER_DAILY_REPORTS === "true";
+const dailyReportPreview = import.meta.env.DEV && !dailyReportsEnabled;
+const crewEnabled = import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true";
+const calendarTeamsEnabled = crewEnabled && import.meta.env.VITE_ENABLE_WORKER_CALENDAR_TEAMS === "true";
+const builderFields = "builders(id, name, instructions, instruction_image_url)";
+const emptyTeams = new Map();
+const emptyProfile = { first_name: "", last_name: "", status: null, keys_notes: "", tools_notes: "" };
+const workerToday = () => parseISO(assignmentWindow().today);
 
 const WorkerPortal = () => {
   const { user, role, loading: authLoading } = useAuth();
@@ -57,10 +66,19 @@ const WorkerPortal = () => {
   const [loading, setLoading] = useState(false);
 
   const [myTasks, setMyTasks] = useState([]);
+  const taskRequest = useRef(0);
   const [selectedTask, setSelectedTask] = useState(null);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [workFilter, setWorkFilter] = useState("active");
-  const [calendarDate, setCalendarDate] = useState(new Date());
+  const taskTrigger = useRef(null);
+  const taskBackButton = useRef(null);
+  const [calendarDate, setCalendarDate] = useState(workerToday);
+  const [calendarView, setCalendarView] = useState("week");
+  const selectedDay = format(calendarDate, "yyyy-MM-dd");
+  const visibleDays = calendarDays(selectedDay, calendarView);
+  const firstDay = visibleDays[0];
+  const lastDay = visibleDays.at(-1);
+  const [teamResult, setTeamResult] = useState(null);
+  const teamKey = [user?.id, targetPersonId, firstDay, lastDay].join("/");
+  const teams = teamResult?.key === teamKey ? teamResult.names : emptyTeams;
 
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -74,16 +92,38 @@ const WorkerPortal = () => {
 
   const [adminNote, setAdminNote] = useState("");
 
-  const [profile, setProfile] = useState({
-    first_name: "",
-    last_name: "",
-    status: "pending",
-    keys_notes: "",
-    tools_notes: "",
-  });
-  const [documents, setDocuments] = useState([]);
+  const [profile, setProfile] = useState(emptyProfile);
+  const [documents, setDocuments] = useState(null);
+  const [documentsError, setDocumentsError] = useState(false);
 
+  const accountName = [profile.first_name, profile.last_name].map(part => part?.trim()).filter(Boolean).join(" ");
+  const profileName = accountName && accountName !== "Працівник" ? accountName : targetName?.trim() || "Працівник";
+  const profileInitials = profileName.split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("").toLocaleUpperCase("uk");
   const isReportApproved = selectedTask?.status === "Ready";
+  const taskIsOpen = Boolean(selectedTask);
+  const hasBuilderInstructions = Boolean(selectedTask?.builder_instructions?.trim() || selectedTask?.builder_instruction_image_url);
+  const teamForTask = selectedTask ? teams.get(selectedDay + "/" + selectedTask.id) : null;
+  const addressJobs = selectedTask?.address_id == null ? [] : myTasks.filter(task =>
+    task.address_id === selectedTask.address_id && workerTaskOnDay(task, selectedDay));
+
+  useEffect(() => {
+    if (!calendarTeamsEnabled || !user?.id || !targetPersonId || activeTab !== "work") return;
+    let cancelled = false;
+    readCalendarPages((from, to) => supabase.rpc("get_worker_calendar_teams", {
+      target_person: targetPersonId, period_start: firstDay, period_end: lastDay,
+    }).order("work_day").order("work_type_id").range(from, to)).then(data => {
+      if (!cancelled) setTeamResult({
+        key: teamKey,
+        names: new Map(data.map(row => [row.work_day + "/" + row.work_type_id, row.teammates])),
+      });
+    }).catch(() => {
+      if (!cancelled) {
+        setTeamResult(null);
+        toast.error("Не вдалося завантажити колег у календарі.");
+      }
+    });
+    return () => { cancelled = true; };
+  }, [activeTab, firstDay, lastDay, targetPersonId, teamKey, user?.id]);
 
   const canEditReport = (reportDate) => {
     if (!reportDate) return false;
@@ -114,8 +154,19 @@ const WorkerPortal = () => {
   ]);
 
   useEffect(() => {
+    let cancelled = false;
     const resolveTarget = async () => {
       if (!role) return;
+      taskRequest.current += 1;
+      setIsTargetResolved(false);
+      setTargetPersonId(null);
+      setTargetAuthId(null);
+      setTargetName("");
+      setSelectedTask(null);
+      setMyTasks([]);
+      setProfile(emptyProfile);
+      setDocuments(null);
+      setDocumentsError(false);
 
       if (isAdminView) {
         const { data, error } = await supabase
@@ -124,6 +175,7 @@ const WorkerPortal = () => {
           .eq("id", adminViewPersonId)
           .single();
 
+        if (cancelled) return;
         if (!error && data) {
           setTargetPersonId(data.id);
           setTargetAuthId(data.user_id);
@@ -138,6 +190,7 @@ const WorkerPortal = () => {
           .select("id, name, user_id")
           .eq("user_id", user.id);
 
+        if (cancelled) return;
         if (!error && data && data.length > 0) {
           const validPerson =
             data.find((p) => p.name && !p.name.includes("Працівник")) ||
@@ -153,7 +206,8 @@ const WorkerPortal = () => {
     };
 
     resolveTarget();
-  }, [role, isAdminView, adminViewPersonId, user]);
+    return () => { cancelled = true; };
+  }, [role, isAdminView, adminViewPersonId, user?.id]);
 
   const fetchProfileAndTools = useCallback(async () => {
     if (!targetAuthId) return;
@@ -195,69 +249,38 @@ const WorkerPortal = () => {
   }, [targetAuthId, targetPersonId, role]);
 
   const fetchMyTasks = useCallback(async () => {
+    const request = ++taskRequest.current;
     if (!targetPersonId) {
       setMyTasks([]);
+      setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      const { data: tasks, error: tasksError } = await supabase
-        .from("work_types")
-        .select(
-          `
-          id,
-          person_id,
-          notes,
-          admin_note,
-          date,
-          status,
-          work_type_templates (name),
-          addresses!inner (
-            id,
-            address,
-            date,
-            is_deleted,
-            builder_id
-          ),
-          daily_reports (
-            id,
-            report_date,
-            notes,
-            photos_before,
-            photos_after
-          )
-        `,
-        )
-        .eq("person_id", targetPersonId)
-        .eq("addresses.is_deleted", false);
-
-      if (tasksError) throw tasksError;
+      const taskFields = "id, person_id, notes, admin_note, date, status, work_type_templates(name), " +
+        `addresses!inner(id, address, date, is_deleted, ${builderFields})`;
+      const reportFields = ", daily_reports(id, report_date, notes, photos_before, photos_after)";
+      const tasks = await readCalendarPages((from, to) => {
+        const query = supabase.from("work_types")
+          .select(targetAuthId ? taskFields + reportFields : taskFields)
+          .eq("person_id", targetPersonId).eq("addresses.is_deleted", false)
+          .order("id").range(from, to);
+        return targetAuthId ? query.eq("daily_reports.worker_id", targetAuthId) : query;
+      });
       let assignments = [];
-      if (import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true") {
+      if (crewEnabled) {
         try {
           assignments = await readCalendarPages((from, to) => supabase.from("work_assignments")
-            .select("id, start_date, end_date, work_types!inner(id, status, work_type_templates(name), addresses!inner(address, is_deleted, status))")
+            .select(`id, start_date, end_date, work_types!inner(id, status, notes, admin_note, work_type_templates(name), addresses!inner(id, address, is_deleted, status, ${builderFields}))`)
             .eq("person_id", targetPersonId).eq("status", "active")
             .eq("work_types.addresses.is_deleted", false).order("id").range(from, to));
         } catch {
-          toast.error("Додаткові періоди роботи недоступні.");
+          if (request === taskRequest.current) toast.error("Додаткові періоди роботи недоступні.");
         }
       }
 
-      const buildersData = tasks?.length
-        ? (await supabase.from("builders").select("*")).data
-        : [];
-
       const formattedTasks = (tasks ?? [])
         .map((task) => {
-          const builder = buildersData?.find(
-            (b) => b.id === task.addresses?.builder_id,
-          );
-          const builderNotes =
-            builder?.notes ||
-            builder?.instructions ||
-            builder?.description ||
-            null;
           const taskDate = task.date || task.addresses?.date;
 
           const latestReport =
@@ -275,8 +298,7 @@ const WorkerPortal = () => {
             task_name: task.work_type_templates?.name || "Невідома робота",
             notes: task.notes,
             admin_note: task.admin_note,
-            builder_name: builder?.name || "Невідомий білдер",
-            builder_instructions: builderNotes,
+            ...workerBuilderDetails(task.addresses),
             status: task.status || "Assigned",
             latestReport: latestReport,
           };
@@ -287,14 +309,16 @@ const WorkerPortal = () => {
           return new Date(a.date) - new Date(b.date);
         });
 
-      setMyTasks(mergeWorkerSchedule(formattedTasks, assignments));
+      if (request === taskRequest.current) setMyTasks(mergeWorkerSchedule(formattedTasks, assignments));
     } catch (error) {
-      console.error("Помилка завантаження завдань:", error.message);
-      toast.error("Помилка завантаження робіт.");
+      if (request === taskRequest.current) {
+        console.error("Помилка завантаження завдань:", error.message);
+        toast.error("Помилка завантаження робіт.");
+      }
     } finally {
-      setLoading(false);
+      if (request === taskRequest.current) setLoading(false);
     }
-  }, [targetPersonId]);
+  }, [targetPersonId, targetAuthId]);
 
   const fetchNotifications = useCallback(async () => {
     if (!targetAuthId) return;
@@ -307,9 +331,7 @@ const WorkerPortal = () => {
       .order("created_at", { ascending: false });
 
     if (!error && data) {
-      const activeAddresses = myTasks.map((t) =>
-        t.address.toLowerCase().trim(),
-      );
+      const activeAddresses = myTasks.map(t => t.address?.toLowerCase().trim()).filter(Boolean);
 
       const validNotifications = data.filter((n) => {
         const cleanMsg = (n.message || "").toLowerCase().trim();
@@ -332,18 +354,25 @@ const WorkerPortal = () => {
     if (isTargetResolved) {
       fetchProfileAndTools();
       fetchMyTasks();
-
-      const fetchWorkerDocuments = async () => {
-        const { data } = await supabase
-          .from("worker_documents")
-          .select("*")
-          .eq("worker_id", targetAuthId);
-        setDocuments(data || []);
-      };
-
-      if (targetAuthId) fetchWorkerDocuments();
     }
-  }, [isTargetResolved, fetchProfileAndTools, fetchMyTasks, targetAuthId]);
+  }, [isTargetResolved, fetchProfileAndTools, fetchMyTasks]);
+
+  const fetchWorkerDocuments = useCallback(async (signal) => {
+    if (!targetAuthId) return;
+    setDocumentsError(false);
+    const query = supabase.from("worker_documents").select("*").eq("worker_id", targetAuthId);
+    const { data, error } = await (signal ? query.abortSignal(signal) : query);
+    if (signal?.aborted) return;
+    setDocumentsError(Boolean(error));
+    if (!error) setDocuments(data ?? []);
+  }, [targetAuthId]);
+
+  useEffect(() => {
+    if (!isTargetResolved || !targetAuthId || activeTab !== "profile") return;
+    const controller = new AbortController();
+    fetchWorkerDocuments(controller.signal);
+    return () => controller.abort();
+  }, [activeTab, fetchWorkerDocuments, isTargetResolved, targetAuthId]);
 
   useEffect(() => {
     if (isTargetResolved && !loading) {
@@ -406,8 +435,8 @@ const WorkerPortal = () => {
     setActiveTab("work");
 
     if (matchedTask) {
-      const taskDateObj = parseISO(matchedTask.date);
-      setCalendarDate(taskDateObj);
+      const assignedDay = matchedTask.schedulePeriods?.[0]?.start ?? matchedTask.date;
+      if (assignedDay) setCalendarDate(parseISO(assignedDay));
       loadTaskData(matchedTask);
     } else {
       setSelectedTask(null);
@@ -450,7 +479,6 @@ const WorkerPortal = () => {
   const handleDocumentUploadComplete = async (urls) => {
     if (!urls || urls.length === 0 || !targetAuthId) return;
     try {
-      setLoading(true);
       const newDocs = urls.map((url) => ({
         worker_id: targetAuthId,
         file_url: url,
@@ -459,15 +487,9 @@ const WorkerPortal = () => {
       if (error) throw error;
       toast.success("Документи успішно завантажено!");
 
-      const { data } = await supabase
-        .from("worker_documents")
-        .select("*")
-        .eq("worker_id", targetAuthId);
-      setDocuments(data || []);
+      await fetchWorkerDocuments();
     } catch (error) {
       toast.error("Помилка збереження: " + error.message);
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -481,7 +503,7 @@ const WorkerPortal = () => {
 
   const handleWorkSubmit = async (e) => {
     e.preventDefault();
-    if (!selectedTask || isReportApproved) return;
+    if (!selectedTask || isReportApproved || selectedTask.scheduleOnly) return;
     if (!targetAuthId) {
       toast.error("Помилка: не знайдено ID працівника.");
       return;
@@ -494,7 +516,9 @@ const WorkerPortal = () => {
         .update({
           status: formData.workerStatus,
         })
-        .eq("id", selectedTask.id);
+        .eq("id", selectedTask.id)
+        .eq("person_id", targetPersonId)
+        .select("id").single();
 
       if (updateWorkTypeError) throw updateWorkTypeError;
 
@@ -525,7 +549,9 @@ const WorkerPortal = () => {
               photos_after: formData.photosAfter,
               report_date: new Date().toISOString(),
             })
-            .eq("id", selectedTask.latestReport.id);
+            .eq("id", selectedTask.latestReport.id)
+            .eq("worker_id", targetAuthId)
+            .select("id").single();
           if (reportError) throw reportError;
         } else {
           const { error: reportError } = await supabase
@@ -556,7 +582,7 @@ const WorkerPortal = () => {
         photosBefore: [],
         photosAfter: [],
       });
-      fetchMyTasks();
+      await fetchMyTasks();
     } catch (error) {
       toast.error("Помилка: " + error.message);
     } finally {
@@ -593,98 +619,24 @@ const WorkerPortal = () => {
     }
   };
 
-  // ВІДЖЕТ КАЛЕНДАРЯ: ФІЛЬТРАЦІЯ
-  const tasksForSelectedDate = useMemo(() => {
-    const selectedDateString = format(calendarDate, "yyyy-MM-dd");
-    return myTasks.filter((t) => workerTaskOnDay(t, selectedDateString));
-  }, [myTasks, calendarDate]);
+  const localToday = assignmentWindow().today;
 
-  const filteredDayTasks = useMemo(() => {
-    return tasksForSelectedDate.filter((t) => {
-      const matchesSearch =
-        (t.address || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (t.task_name || "").toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesTab =
-        workFilter === "active" ? t.status !== "Ready" : t.status === "Ready";
-      return matchesSearch && matchesTab;
-    });
-  }, [tasksForSelectedDate, searchTerm, workFilter]);
+  const openCalendarTask = (task, day, trigger) => {
+    taskTrigger.current = trigger;
+    setCalendarDate(parseISO(day));
+    loadTaskData(task);
+  };
 
-  const activeCount = tasksForSelectedDate.filter(
-    (t) => t.status !== "Ready",
-  ).length;
-  const completedCount = tasksForSelectedDate.filter(
-    (t) => t.status === "Ready",
-  ).length;
-
-  const renderTaskCard = (task) => (
-    <div
-      key={task.id}
-      className={styles.projectCard}
-      onClick={task.scheduleOnly ? undefined : () => loadTaskData(task)}
-    >
-      <div className={styles.cardHeader}>
-        <div className={styles.taskTitleGroup}>
-          <div className={styles.taskIconWrapper}>
-            <FaWrench />
-          </div>
-          <h3 className={styles.taskTitle}>{task.task_name}</h3>
-        </div>
-        <span
-          className={`${styles.statusBadge} ${
-            styles[task.status?.replace(/\s+/g, "")] || ""
-          }`}
-        >
-          {task.status}
-        </span>
-      </div>
-
-      <div className={styles.cardBody}>
-        <div className={styles.infoRow}>
-          <FaMapMarkerAlt className={`${styles.infoIcon} ${styles.iconRed}`} />
-          <span>{task.address}</span>
-        </div>
-        <div className={styles.infoRow}>
-          <FaCalendarAlt className={styles.infoIcon} />
-          <span>{task.scheduleStart && task.scheduleStart !== task.scheduleEnd
-            ? task.scheduleStart + " – " + task.scheduleEnd : task.scheduleStart || task.date || "Не вказано"}</span>
-        </div>
-        {task.builder_name && <div className={styles.infoRow}>
-          <FaBuilding className={styles.infoIcon} />
-          <span>{task.builder_name}</span>
-        </div>}
-      </div>
-
-      {!task.scheduleOnly && <MdOutlineChevronRight className={styles.chevronIcon} />}
-    </div>
-  );
-
-  const renderCalendarDay = useCallback(
-    (day, date) => {
-      const formattedDate = format(date, "yyyy-MM-dd");
-      const jobsOnDay = myTasks.filter((t) => workerTaskOnDay(t, formattedDate));
-
-      let status = null;
-      if (jobsOnDay.length > 0) {
-        const hasUnfinished = jobsOnDay.some((job) => job.status !== "Ready");
-        status = hasUnfinished ? "red" : "green";
-      }
-
-      return (
-        <div className={styles.dateCell}>
-          <span>{day}</span>
-          {status && (
-            <div
-              className={`${styles.indicator} ${
-                status === "red" ? styles.indicatorRed : styles.indicatorGreen
-              }`}
-            />
-          )}
-        </div>
-      );
-    },
-    [myTasks],
-  );
+  useEffect(() => {
+    if (taskIsOpen) {
+      const back = taskBackButton.current;
+      back?.focus({ preventScroll: true });
+      back?.scrollIntoView({ block: "start", inline: "nearest" });
+    } else {
+      taskTrigger.current?.focus();
+      taskTrigger.current = null;
+    }
+  }, [taskIsOpen]);
 
   if (authLoading || !role)
     return (
@@ -699,7 +651,7 @@ const WorkerPortal = () => {
 
   return (
     <div className={styles.portalWrapper}>
-      <div className={styles.portalContainer}>
+      <div className={`${styles.portalContainer} ${activeTab === "work" ? styles.calendarPortal : ""} ${activeTab === "profile" ? styles.profilePortal : ""}`}>
         {isAdminView && (
           <div className={styles.adminBanner}>
             <span>👀 Режим імітації: {targetName}</span>
@@ -719,105 +671,19 @@ const WorkerPortal = () => {
         <div className={styles.contentArea}>
           {activeTab === "work" && (
             <div className={styles.workTab}>
-              {!selectedTask ? (
-                <>
-                  <div className={styles.topControls}>
-                    <div className={styles.calendarHeaderRow}>
-                      <button
-                        onClick={() =>
-                          setCalendarDate(subDays(calendarDate, 1))
-                        }
-                        className={styles.iconBtn}
-                      >
-                        <FaChevronLeft />
-                      </button>
-                      <button
-                        onClick={() => setCalendarDate(new Date())}
-                        className={styles.todayBtn}
-                      >
-                        Сьогодні
-                      </button>
-                      <DatePicker
-                        selected={calendarDate}
-                        onChange={(date) => setCalendarDate(date)}
-                        customInput={
-                          <button className={styles.datePickerBtn}>
-                            {format(calendarDate, "dd MMM yyyy")}{" "}
-                            <FaRegCalendarAlt />
-                          </button>
-                        }
-                        renderDayContents={renderCalendarDay}
-                        calendarClassName={styles.customCalendar}
-                      />
-                      <button
-                        onClick={() =>
-                          setCalendarDate(addDays(calendarDate, 1))
-                        }
-                        className={styles.iconBtn}
-                      >
-                        <FaChevronRight />
-                      </button>
-                    </div>
-
-                    <div className={styles.searchContainer}>
-                      <FaSearch className={styles.searchIcon} />
-                      <input
-                        type="text"
-                        placeholder="Пошук за адресою або назвою..."
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className={styles.searchInput}
-                      />
-                    </div>
-
-                    <div className={styles.filterTabs}>
-                      <button
-                        className={`${styles.filterTab} ${
-                          workFilter === "active" ? styles.activeFilterTab : ""
-                        }`}
-                        onClick={() => setWorkFilter("active")}
-                      >
-                        В роботі ({activeCount})
-                      </button>
-                      <button
-                        className={`${styles.filterTab} ${
-                          workFilter === "completed"
-                            ? styles.activeFilterTab
-                            : ""
-                        }`}
-                        onClick={() => setWorkFilter("completed")}
-                      >
-                        Завершені ({completedCount})
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className={styles.projectList}>
-                    {loading ? (
-                      <p className={styles.infoText}>Завантаження...</p>
-                    ) : filteredDayTasks.length === 0 ? (
-                      <div
-                        className={styles.placeholderTab}
-                        style={{ height: "30vh" }}
-                      >
-                        <FaClipboardList
-                          size={40}
-                          className={styles.placeholderIcon}
-                        />
-                        <p>Немає завдань на цю дату.</p>
-                      </div>
-                    ) : (
-                      filteredDayTasks.map((task) => renderTaskCard(task))
-                    )}
-                  </div>
-                </>
-              ) : (
+              <div hidden={Boolean(selectedTask)}>
+                <WorkerCalendar date={calendarDate} today={localToday} tasks={myTasks} loading={loading}
+                  viewMode={calendarView} onViewModeChange={setCalendarView} teams={teams}
+                  onDateChange={setCalendarDate} onOpenTask={openCalendarTask} />
+              </div>
+              {selectedTask && (
                 <div className={styles.projectDetail}>
                   <button
+                    ref={taskBackButton}
                     onClick={() => setSelectedTask(null)}
                     className={styles.backButton}
                   >
-                    <FaArrowLeft /> Назад до списку
+                    <FaArrowLeft /> Назад до календаря
                   </button>
 
                   <div className={styles.detailHeader}>
@@ -834,105 +700,46 @@ const WorkerPortal = () => {
                         <FaCopy />
                       </button>
                     </div>
-                    <div
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        gap: "16px",
-                        color: "#666",
-                        fontSize: "0.95rem",
-                        marginTop: "12px",
-                      }}
-                    >
-                      <span
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "6px",
-                        }}
-                      >
-                        <FaCalendarAlt />{" "}
-                        <strong>{selectedTask.date || "Не вказано"}</strong>
+                    <div className={styles.detailMeta}>
+                      <span>
+                        <FaCalendarAlt aria-hidden="true" />
+                        <time dateTime={selectedDay}>{format(calendarDate, "d MMMM yyyy", { locale: uk })}</time>
                       </span>
-                      <span
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "6px",
-                        }}
-                      >
-                        <FaBuilding />{" "}
-                        <strong>{selectedTask.builder_name}</strong>
-                      </span>
+                      {selectedTask.builder_name && <span>
+                        <FaBuilding aria-hidden="true" />
+                        {selectedTask.builder_name}
+                      </span>}
                     </div>
                   </div>
 
-                  {selectedTask.builder_instructions && (
-                    <div
-                      className={styles.instructionBlock}
-                      style={{
-                        backgroundColor: "#e0f2fe",
-                        borderColor: "#38bdf8",
-                      }}
-                    >
-                      <div
-                        className={styles.instructionHeader}
-                        style={{ color: "#0284c7" }}
-                      >
-                        <FaBuilding className={styles.instructionIcon} />
-                        <h3>Інструкція від Білдера:</h3>
-                      </div>
-                      <div
-                        style={{
-                          padding: "10px",
-                          backgroundColor: "#fff",
-                          borderRadius: "8px",
-                          border: "1px solid #38bdf8",
-                          whiteSpace: "pre-wrap",
-                          fontSize: "0.95rem",
-                        }}
-                      >
-                        {selectedTask.builder_instructions}
-                      </div>
-                    </div>
+                  {teamForTask?.length > 0 && (
+                    <p className={styles.detailTeam}><strong>Колеги в цей день</strong> {teamForTask.join(", ")}</p>
+                  )}
+                  {addressJobs.length > 1 && (
+                    <nav className={styles.addressJobs} aria-label="Мої роботи за цією адресою">
+                      <strong>Мої роботи на цей день</strong>
+                      {addressJobs.map(task => (
+                        <button type="button" key={task.id} aria-pressed={task.id === selectedTask.id}
+                          onClick={() => loadTaskData(task)}>{task.task_name}</button>
+                      ))}
+                    </nav>
                   )}
 
-                  <div className={styles.instructionBlock}>
+                  <div className={`${styles.instructionBlock} ${styles.workInstruction}`}>
                     <div className={styles.instructionHeader}>
                       <FaWrench className={styles.instructionIcon} />
-                      <h3>Ваше завдання:</h3>
+                      <h3>Робота та інструкції</h3>
                     </div>
-                    <div
-                      style={{
-                        padding: "16px",
-                        backgroundColor: "#fff",
-                        borderRadius: "8px",
-                        border: "1px solid var(--color-border)",
-                      }}
-                    >
-                      <div
-                        style={{
-                          fontWeight: "bold",
-                          fontSize: "1.2rem",
-                          color: "var(--color-primary)",
-                        }}
-                      >
-                        {selectedTask.task_name}
-                      </div>
+                    <div>
+                      <div className={styles.taskName}>{selectedTask.task_name}</div>
 
                       {/* ОПИС ЗАВДАННЯ ВІД ШІ АБО ЗАГАЛЬНИЙ */}
-                      {selectedTask.notes &&
-                        selectedTask.notes.trim() !== "" && (
-                          <div
-                            style={{
-                              marginTop: "12px",
-                              fontSize: "0.95rem",
-                              color: "#333",
-                              whiteSpace: "pre-wrap",
-                            }}
-                          >
+                      {selectedTask.notes?.trim() ? (
+                          <div className={styles.workNotes}>
                             {selectedTask.notes}
                           </div>
+                        ) : !selectedTask.admin_note?.trim() && (
+                          <p className={styles.instructionsEmpty}>Окремих інструкцій до цієї роботи ще немає.</p>
                         )}
 
                       {/* НОТАТКА ДЛЯ ПРАЦІВНИКА (РЕДАГУВАННЯ ТА ПЕРЕГЛЯД) */}
@@ -990,7 +797,46 @@ const WorkerPortal = () => {
                     </div>
                   </div>
 
-                  {isReportApproved ? (
+                  {hasBuilderInstructions ? (
+                    <details key={selectedTask.id} className={`${styles.instructionBlock} ${styles.builderBlock} ${styles.builderDisclosure}`}>
+                      <summary className={styles.builderSummary}>
+                        <h3>
+                          <FaBuilding className={styles.instructionIcon} aria-hidden="true" />
+                          Інструкції білдера
+                        </h3>
+                        <span className={styles.builderToggle} aria-hidden="true">
+                          <span>Показати</span>
+                          <span>Згорнути</span>
+                        </span>
+                      </summary>
+                      <BuilderInstructionContent task={selectedTask} />
+                    </details>
+                  ) : (
+                    <section className={`${styles.instructionBlock} ${styles.builderBlock}`}>
+                      <div className={styles.instructionHeader}>
+                        <FaBuilding className={styles.instructionIcon} aria-hidden="true" />
+                        <h3>Інструкції білдера</h3>
+                      </div>
+                      <p className={styles.instructionsEmpty}>
+                        {selectedTask.builder_name
+                          ? "Для цього білдера ще немає доступних інструкцій."
+                          : "Для цієї адреси білдера не вказано."}
+                      </p>
+                    </section>
+                  )}
+
+                  {(dailyReportsEnabled || dailyReportPreview) && targetAuthId && workerTaskOnDay(selectedTask, selectedDay) && (
+                    <WorkerDailyReport
+                      key={[targetAuthId, selectedTask.id, selectedDay].join("/")}
+                      workId={selectedTask.id}
+                      day={selectedDay}
+                      workerId={targetAuthId}
+                      issuedTools={profile.tools_notes}
+                      preview={dailyReportPreview}
+                      editable={!isAdminView && selectedDay <= localToday}
+                    />
+                  )}
+                  {!selectedTask.scheduleOnly && (isReportApproved ? (
                     <div
                       className={styles.instructionBlock}
                       style={{
@@ -1023,6 +869,8 @@ const WorkerPortal = () => {
                       </div>
                     </div>
                   ) : (
+                    <details className={styles.legacyReport} open={!dailyReportsEnabled && !dailyReportPreview}>
+                      <summary>Статус роботи й фото до та після</summary>
                     <form
                       onSubmit={handleWorkSubmit}
                       className={styles.reportForm}
@@ -1092,7 +940,8 @@ const WorkerPortal = () => {
                           : "Відправити звіт"}
                       </button>
                     </form>
-                  )}
+                    </details>
+                  ))}
                 </div>
               )}
             </div>
@@ -1100,145 +949,84 @@ const WorkerPortal = () => {
 
           {activeTab === "profile" && (
             <div className={styles.profileTab}>
-              <div className={styles.profileInfo}>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "16px",
-                    marginBottom: "16px",
-                  }}
-                >
-                  <div
-                    style={{
-                      width: "60px",
-                      height: "60px",
-                      borderRadius: "50%",
-                      backgroundColor: "#e8e6df",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontSize: "1.5rem",
-                      color: "#b02a48",
-                    }}
-                  >
-                    <FaUser />
-                  </div>
-                  <div>
-                    <h2 style={{ margin: 0, fontSize: "1.2rem" }}>
-                      {profile.first_name || targetName}
-                    </h2>
-                    <span
-                      style={{
-                        color:
-                          profile.status === "approved" ? "#28a745" : "#d39e00",
-                        fontWeight: "bold",
-                        fontSize: "0.9rem",
-                      }}
-                    >
-                      {profile.status === "approved"
-                        ? "Активний"
-                        : "На перевірці"}
-                    </span>
-                  </div>
+              <section className={styles.profileHero} aria-label="Обліковий запис">
+                <div className={styles.profileAvatar} aria-hidden="true">{profileInitials}</div>
+                <div className={styles.profileIdentity}>
+                  <h2>{profileName}</h2>
+                  <p>Працівник</p>
                 </div>
+                {profile.status && <span className={styles.profileStatus} data-approved={profile.status === "approved"}>
+                  {profile.status === "approved" ? "Активний" : "На перевірці"}
+                </span>}
+              </section>
+
+              <div className={styles.profileGrid}>
+                <section className={styles.profileSection} aria-labelledby="worker-inventory-heading">
+                  <h3 id="worker-inventory-heading">Видано компанією</h3>
+                  <dl className={styles.inventoryList}>
+                    {[
+                      { heading: "Ключі та доступи", icon: FaKey, note: profile.keys_notes, empty: "Немає записів про видані ключі." },
+                      { heading: "Інструменти", icon: FaToolbox, note: profile.tools_notes, empty: "Немає записів про видані інструменти." },
+                    ].map(({ heading, icon: Icon, note, empty }) => (
+                      <div key={heading} className={styles.inventoryItem}>
+                        <dt><Icon aria-hidden="true" />{heading}</dt>
+                        <dd className={note?.trim() ? styles.inventoryNote : styles.profileMuted}>{note?.trim() || empty}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+
+                <section className={styles.profileSection} aria-labelledby="worker-documents-heading">
+                  <div className={styles.profileSectionHeader}>
+                    <h3 id="worker-documents-heading">Мої документи</h3>
+                    {documents?.length > 0 && <span className={styles.documentCount} aria-label={"Документів " + documents.length}>
+                      {documents.length}
+                    </span>}
+                  </div>
+                  {documentsError ? (
+                    <p className={styles.profileMuted} role="alert">
+                      Не вдалося завантажити список документів.{" "}
+                      <button className={styles.profileRetry} type="button" onClick={() => fetchWorkerDocuments()}>Повторити</button>
+                    </p>
+                  ) : documents === null && targetAuthId ? (
+                    <p className={styles.profileMuted} role="status">Завантаження документів…</p>
+                  ) : documents?.length ? (
+                    <ul className={styles.documentList}>
+                      {documents.map((doc) => {
+                        const name = fileName(doc.file_url ?? "");
+                        const pdf = /\.pdf$/i.test(name);
+                        const image = isImageFile(name);
+                        const Icon = pdf ? FaFilePdf : image ? FaFileImage : FaFileAlt;
+                        const type = pdf ? "PDF" : image ? "Зображення" : "Файл";
+                        const generatedName = /^[a-z0-9]+_\d{13}\.[a-z0-9]+$/i.test(name);
+                        const title = generatedName ? (pdf ? "PDF-документ" : image ? "Фото документа" : "Документ") : name;
+                        const addedDate = doc.created_at && new Date(doc.created_at);
+                        const addedLabel = addedDate && !Number.isNaN(addedDate.getTime())
+                          ? format(addedDate, "d MMM yyyy", { locale: uk }) : "";
+                        return (
+                          <li key={doc.id ?? doc.file_url}>
+                            <StorageLink bucket="worker-documents" href={doc.file_url}
+                              target="_blank" rel="noopener noreferrer" className={styles.docCard}>
+                              <span className={styles.docIcon}><Icon aria-hidden="true" /></span>
+                              <span className={styles.docText}>
+                                <strong>{title}</strong>
+                                <span>{type}{addedLabel && " · " + addedLabel}</span>
+                              </span>
+                              <FaExternalLinkAlt className={styles.docArrow} aria-hidden="true" />
+                            </StorageLink>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : <p className={styles.profileMuted}>Документів ще немає.</p>}
+                  {targetAuthId && <div className={styles.profileUpload}>
+                    <PhotoUploader label="Додати документ" bucketName="worker-documents"
+                      showPreviews={false} onUploadComplete={handleDocumentUploadComplete} />
+                    <p className={styles.profileMuted}>PDF або зображення</p>
+                  </div>}
+                </section>
               </div>
-
-              {/* БЛОК КЛЮЧІВ ТА ІНСТРУМЕНТІВ */}
-              <div className={styles.profileInfo} style={{ marginTop: "16px" }}>
-                <h3
-                  className={styles.subTitle}
-                  style={{ marginBottom: "12px" }}
-                >
-                  Мій інвентар від компанії
-                </h3>
-                <div style={{ marginBottom: "16px" }}>
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "8px",
-                      color: "#b02a48",
-                      fontWeight: "bold",
-                      marginBottom: "4px",
-                    }}
-                  >
-                    <FaKey /> Ключі та Доступи
-                  </div>
-                  <div
-                    style={{
-                      background: "#fff",
-                      padding: "12px",
-                      borderRadius: "8px",
-                      border: "1px solid #e0e0e0",
-                      whiteSpace: "pre-wrap",
-                      color: "#333",
-                    }}
-                  >
-                    {profile.keys_notes || "Немає виданих ключів"}
-                  </div>
-                </div>
-                <div>
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "8px",
-                      color: "#b02a48",
-                      fontWeight: "bold",
-                      marginBottom: "4px",
-                    }}
-                  >
-                    <FaToolbox /> Інструменти
-                  </div>
-                  <div
-                    style={{
-                      background: "#fff",
-                      padding: "12px",
-                      borderRadius: "8px",
-                      border: "1px solid #e0e0e0",
-                      whiteSpace: "pre-wrap",
-                      color: "#333",
-                    }}
-                  >
-                    {profile.tools_notes || "Немає виданих інструментів"}
-                  </div>
-                </div>
-              </div>
-
-              <h3 className={styles.subTitle} style={{ marginTop: "24px" }}>
-                Мої документи
-              </h3>
-              <PhotoUploader
-                label="Додати новий документ"
-                bucketName="worker-documents"
-                onUploadComplete={handleDocumentUploadComplete}
-              />
-
-              {documents.length > 0 ? (
-                <div className={styles.docsGrid}>
-                  {documents.map((doc, index) => (
-                    <StorageLink
-                      bucket="worker-documents"
-                      key={doc.id || index}
-                      href={doc.file_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={styles.docCard}
-                    >
-                      <FaFileAlt className={styles.docIcon} />
-                      <span>Документ #{index + 1}</span>
-                    </StorageLink>
-                  ))}
-                </div>
-              ) : (
-                <p
-                  className={styles.infoText}
-                  style={{ padding: 0, marginTop: "12px" }}
-                >
-                  Документів ще немає
-                </p>
-              )}
+              <WorkerReference tasks={myTasks} loading={loading} />
             </div>
           )}
 

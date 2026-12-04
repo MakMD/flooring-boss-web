@@ -1,5 +1,6 @@
 import { useState } from "react";
 import AdminListManager from "../components/AdminListManager/AdminListManager";
+import CompanyRulesEditor from "../components/CompanyRulesEditor";
 import styles from "./AdminPage.module.css";
 import {
   FaStore,
@@ -7,6 +8,7 @@ import {
   FaPaintRoller,
   FaClipboardList,
   FaBox,
+  FaBookOpen,
 } from "react-icons/fa";
 import { MdKeyboardArrowDown } from "react-icons/md";
 
@@ -70,6 +72,16 @@ const AdminPage = () => {
 
         {/* Замість сітки тепер вертикальний список акордеонів */}
         <div className={styles.managersList}>
+          <div className={styles.managerCard}>
+            <button type="button" className={`${styles.cardHeader} ${styles.rulesHeader} ${expandedSections.companyRules ? styles.open : ""}`}
+              aria-expanded={Boolean(expandedSections.companyRules)} onClick={() => toggleSection("companyRules")}>
+              <span className={styles.headerTitleGroup}>
+                <FaBookOpen className={styles.cardIcon} aria-hidden="true" /> Company Rules
+              </span>
+              <MdKeyboardArrowDown className={`${styles.chevron} ${expandedSections.companyRules ? styles.open : ""}`} aria-hidden="true" />
+            </button>
+            {expandedSections.companyRules && <div className={styles.cardContent}><CompanyRulesEditor /></div>}
+          </div>
           {SECTIONS.map((sec) => (
             <div key={sec.id} className={styles.managerCard}>
               {/* Клікабельний заголовок */}

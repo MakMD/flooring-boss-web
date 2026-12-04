@@ -1,7 +1,7 @@
 import { StorageImage, StorageLink } from "../StorageMedia";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { supabase } from "../../supabaseClient";
-import { FaCamera, FaSpinner } from "react-icons/fa";
+import { FaCamera, FaSpinner, FaUpload } from "react-icons/fa";
 import imageCompression from "browser-image-compression";
 import styles from "./PhotoUploader.module.css";
 
@@ -9,7 +9,9 @@ const PhotoUploader = ({
   label,
   onUploadComplete,
   bucketName = "worker-documents",
+  showPreviews = true,
 }) => {
+  const inputId = useId();
   const [uploading, setUploading] = useState(false);
   const [uploadedUrls, setUploadedUrls] = useState([]);
 
@@ -57,8 +59,8 @@ const PhotoUploader = ({
       const urls = await Promise.all(uploadPromises);
 
       const newUrls = [...uploadedUrls, ...urls];
-      setUploadedUrls(newUrls);
-      onUploadComplete(newUrls);
+      if (showPreviews) setUploadedUrls(newUrls);
+      await onUploadComplete(showPreviews ? newUrls : urls);
     } catch (error) {
       console.error("Помилка завантаження файлу:", error.message);
       alert("Не вдалося завантажити файл: " + error.message);
@@ -77,28 +79,29 @@ const PhotoUploader = ({
 
   return (
     <div className={styles.container}>
-      <label className={styles.label}>{label}</label>
+      {showPreviews && <label htmlFor={inputId} className={styles.label}>{label}</label>}
 
       <input
         type="file"
         multiple
         accept="image/*, application/pdf"
+        aria-label={label}
         onChange={uploadFiles}
         disabled={uploading}
         className={styles.hiddenInput}
-        id={`upload-${label}`}
+        id={inputId}
       />
 
-      <label htmlFor={`upload-${label}`} className={styles.uploadButton}>
+      <label htmlFor={inputId} className={styles.uploadButton} aria-live="polite">
         {uploading ? (
           <FaSpinner className="spin" size={20} />
-        ) : (
+        ) : showPreviews ? (
           <FaCamera size={20} />
-        )}
-        {uploading ? "Завантаження..." : "Зробити фото / Обрати"}
+        ) : <FaUpload aria-hidden="true" />}
+        {uploading ? "Завантаження..." : showPreviews ? "Зробити фото / Обрати" : label}
       </label>
 
-      {uploadedUrls.length > 0 && (
+      {showPreviews && uploadedUrls.length > 0 && (
         <div className={styles.previewContainer}>
           {uploadedUrls.map((url, index) => (
             <div key={index} className={styles.previewWrapper}>
