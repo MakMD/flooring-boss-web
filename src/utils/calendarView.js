@@ -26,6 +26,12 @@ export function calendarDays(key, mode = "week") {
 
 export function calendarWorkers(event) {
   const names = new Map();
+  if (event.dayWorks) {
+    for (const work of event.dayWorks) {
+      for (const person of work.assignees) names.set(person.id, person.name);
+    }
+    return [...names.values()];
+  }
   for (const work of event.work_types || []) {
     const assignments = hasCrew(work)
       ? activeWorkAssignmentsOnDay(work, event.calendarDay || event.date)
@@ -49,6 +55,10 @@ export function calendarSummary(events, days) {
 }
 
 export function calendarUnassigned(event, days) {
+  if (event.dayWorks) {
+    return !["Ready", "Completed"].includes(event.status) &&
+      (!event.dayWorks.length || event.dayWorks.some(work => work.assignees.length === 0));
+  }
   return !["Ready", "Completed"].includes(event.status) &&
     !(days?.length
       ? days.some(calendarDay => calendarWorkers({ ...event, calendarDay }).length > 0)
@@ -60,6 +70,17 @@ export function calendarAddress(address) {
   const full = String(address || "Unknown address").trim();
   const match = full.match(/^(.*),\s*((?:Edmonton|Calgary|Spruce Grove|St\.? Albert|Leduc|Beaumont|Stony Plain|Sherwood Park)(?:,?\s+AB)?(?:\s+[A-Z]\d[A-Z]\s?\d[A-Z]\d)?)$/i);
   return match ? { street: match[1], city: match[2] } : { street: full, city: "" };
+}
+
+export function calendarFilterOptions(events, projectTab, selected, getValue) {
+  // Keep a selected option visible even when the new period has no match.
+  const values = new Set(["All", selected]);
+  for (const event of events) {
+    if (event.project_type !== projectTab) continue;
+    const value = getValue(event);
+    if (value) values.add(value);
+  }
+  return [...values].sort();
 }
 
 export function filterCalendarEvents(events, { projectTab, searchQuery, selectedBuilder, selectedStore, selectedStatus, onlyUnassigned = false, days }) {

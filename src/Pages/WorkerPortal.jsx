@@ -1,6 +1,7 @@
 import { mergeWorkerSchedule, workerBuilderDetails, workerTaskOnDay } from "../utils/workAssignments.js";
-import { calendarDays } from "../utils/calendarView.js";
+import { calendarDate as dateFromKey, calendarDays } from "../utils/calendarView.js";
 import { readCalendarPages } from "../utils/calendarPagination.js";
+import { readWithCustomWorkName, workDisplayName } from "../utils/workDetails.js";
 import { fileName, isImageFile } from "../utils/filePresentation.js";
 // src/Pages/WorkerPortal.jsx
 import { useState, useEffect, useCallback, useRef } from "react";
@@ -12,6 +13,8 @@ import PhotoUploader from "../components/PhotoUploader/PhotoUploader";
 import WorkerDailyReport from "../components/WorkerDailyReport";
 import WorkerCalendar from "../components/WorkerCalendar";
 import WorkerReference, { BuilderInstructionContent } from "../components/WorkerReference";
+import WorkerNotifications from "../components/WorkerNotifications";
+import { notificationAddressId, notificationMentionsAddress, visibleWorkerNotifications } from "../utils/workerNotifications";
 import { StorageLink } from "../components/StorageMedia";
 import { uk } from "date-fns/locale";
 import { assignmentWindow } from "../utils/activeAssignments";
@@ -51,8 +54,15 @@ const emptyProfile = { first_name: "", last_name: "", status: null, keys_notes: 
 const workerToday = () => parseISO(assignmentWindow().today);
 
 const WorkerPortal = () => {
-  const { user, role, loading: authLoading } = useAuth();
-  const { personId: adminViewPersonId } = useParams();
+  const auth = useAuth();
+  const { personId } = useParams();
+  const adminViewPersonId = auth.role === "admin" ? personId : undefined;
+  // Discard the previous calendar and open task before rendering a different viewer or worker.
+  const scope = JSON.stringify([auth.user?.id, auth.role, adminViewPersonId]);
+  return <WorkerPortalView key={scope} auth={auth} adminViewPersonId={adminViewPersonId} />;
+};
+
+const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminViewPersonId }) => {
   const navigate = useNavigate();
 
   const isAdminView = role === "admin" && !!adminViewPersonId;
@@ -67,7 +77,9 @@ const WorkerPortal = () => {
 
   const [myTasks, setMyTasks] = useState([]);
   const taskRequest = useRef(0);
-  const [selectedTask, setSelectedTask] = useState(null);
+  const [openedWork, setOpenedWork] = useState(null);
+  const selectedTask = openedWork?.task;
+  const workDay = openedWork?.day;
   const taskTrigger = useRef(null);
   const taskBackButton = useRef(null);
   const [calendarDate, setCalendarDate] = useState(workerToday);
@@ -81,7 +93,12 @@ const WorkerPortal = () => {
   const teams = teamResult?.key === teamKey ? teamResult.names : emptyTeams;
 
   const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [notificationsError, setNotificationsError] = useState(false);
+  const [notificationsPending, setNotificationsPending] = useState(false);
+  const [notificationRefresh, setNotificationRefresh] = useState(0);
+  const notificationWrite = useRef(null);
+  const readInSession = useRef(new Set());
 
   const [formData, setFormData] = useState({
     workerStatus: "Ready",
@@ -102,9 +119,11 @@ const WorkerPortal = () => {
   const isReportApproved = selectedTask?.status === "Ready";
   const taskIsOpen = Boolean(selectedTask);
   const hasBuilderInstructions = Boolean(selectedTask?.builder_instructions?.trim() || selectedTask?.builder_instruction_image_url);
-  const teamForTask = selectedTask ? teams.get(selectedDay + "/" + selectedTask.id) : null;
+  const teamForTask = selectedTask ? teams.get(workDay + "/" + selectedTask.id) : null;
   const addressJobs = selectedTask?.address_id == null ? [] : myTasks.filter(task =>
-    task.address_id === selectedTask.address_id && workerTaskOnDay(task, selectedDay));
+    task.address_id === selectedTask.address_id && workerTaskOnDay(task, workDay));
+  const visibleNotifications = visibleWorkerNotifications(notifications, myTasks);
+  const unreadNotifications = visibleNotifications.filter(notification => !notification.is_read);
 
   useEffect(() => {
     if (!calendarTeamsEnabled || !user?.id || !targetPersonId || activeTab !== "work") return;
@@ -162,11 +181,17 @@ const WorkerPortal = () => {
       setTargetPersonId(null);
       setTargetAuthId(null);
       setTargetName("");
-      setSelectedTask(null);
+      setOpenedWork(null);
       setMyTasks([]);
       setProfile(emptyProfile);
       setDocuments(null);
       setDocumentsError(false);
+      setNotifications([]);
+      setNotificationsError(false);
+      setNotificationsLoading(false);
+      setNotificationsPending(false);
+      readInSession.current = new Set();
+      notificationWrite.current = null;
 
       if (isAdminView) {
         const { data, error } = await supabase
@@ -206,7 +231,10 @@ const WorkerPortal = () => {
     };
 
     resolveTarget();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      taskRequest.current += 1;
+    };
   }, [role, isAdminView, adminViewPersonId, user?.id]);
 
   const fetchProfileAndTools = useCallback(async () => {
@@ -257,23 +285,24 @@ const WorkerPortal = () => {
     }
     setLoading(true);
     try {
-      const taskFields = "id, person_id, notes, admin_note, date, status, work_type_templates(name), " +
+      const taskFields = custom => `id, person_id, notes, admin_note, date, status, ${custom}work_type_templates(name), ` +
         `addresses!inner(id, address, date, is_deleted, ${builderFields})`;
       const reportFields = ", daily_reports(id, report_date, notes, photos_before, photos_after)";
-      const tasks = await readCalendarPages((from, to) => {
+      const tasks = await readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom => {
+        const fields = taskFields(custom);
         const query = supabase.from("work_types")
-          .select(targetAuthId ? taskFields + reportFields : taskFields)
+          .select(targetAuthId ? fields + reportFields : fields)
           .eq("person_id", targetPersonId).eq("addresses.is_deleted", false)
           .order("id").range(from, to);
         return targetAuthId ? query.eq("daily_reports.worker_id", targetAuthId) : query;
-      });
+      }));
       let assignments = [];
       if (crewEnabled) {
         try {
-          assignments = await readCalendarPages((from, to) => supabase.from("work_assignments")
-            .select(`id, start_date, end_date, work_types!inner(id, status, notes, admin_note, work_type_templates(name), addresses!inner(id, address, is_deleted, status, ${builderFields}))`)
+          assignments = await readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom => supabase.from("work_assignments")
+            .select(`id, start_date, end_date, work_types!inner(id, status, notes, admin_note, ${custom}work_type_templates(name), addresses!inner(id, address, is_deleted, status, ${builderFields}))`)
             .eq("person_id", targetPersonId).eq("status", "active")
-            .eq("work_types.addresses.is_deleted", false).order("id").range(from, to));
+            .eq("work_types.addresses.is_deleted", false).order("id").range(from, to)));
         } catch {
           if (request === taskRequest.current) toast.error("Додаткові періоди роботи недоступні.");
         }
@@ -295,7 +324,7 @@ const WorkerPortal = () => {
             address_id: task.addresses?.id,
             address: task.addresses?.address,
             date: taskDate,
-            task_name: task.work_type_templates?.name || "Невідома робота",
+            task_name: workDisplayName(task, "Невідома робота"),
             notes: task.notes,
             admin_note: task.admin_note,
             ...workerBuilderDetails(task.addresses),
@@ -320,36 +349,30 @@ const WorkerPortal = () => {
     }
   }, [targetPersonId, targetAuthId]);
 
-  const fetchNotifications = useCallback(async () => {
+
+  const fetchNotifications = useCallback(async (includeHistory, signal) => {
     if (!targetAuthId) return;
-
-    const { data, error } = await supabase
-      .from("notifications")
-      .select("*")
-      .eq("user_id", targetAuthId)
-      .eq("is_read", false)
-      .order("created_at", { ascending: false });
-
-    if (!error && data) {
-      const activeAddresses = myTasks.map(t => t.address?.toLowerCase().trim()).filter(Boolean);
-
-      const validNotifications = data.filter((n) => {
-        const cleanMsg = (n.message || "").toLowerCase().trim();
-        const cleanTitle = (n.title || "").toLowerCase().trim();
-
-        if (!cleanMsg.includes("адресі") && !cleanTitle.includes("адресі"))
-          return true;
-
-        return activeAddresses.some(
-          (addr) => cleanMsg.includes(addr) || cleanTitle.includes(addr),
-        );
-      });
-
-      setNotifications(validNotifications);
-      setUnreadCount(validNotifications.length);
+    setNotificationsLoading(true);
+    setNotificationsError(false);
+    const query = (isRead) => supabase.from("notifications").select("*")
+      .eq("user_id", targetAuthId).eq("is_read", isRead)
+      .order("created_at", { ascending: false }).order("id", { ascending: false }).abortSignal(signal);
+    try {
+      const [unread, history] = await Promise.all([
+        readCalendarPages((from, to) => query(false).range(from, to)),
+        includeHistory ? query(true).limit(50) : { data: [] },
+      ]);
+      if (signal.aborted) return;
+      if (history.error) throw history.error;
+      const list = [...new Map([...unread, ...(history.data ?? [])].map(item => [item.id, item])).values()];
+      list.sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""));
+      setNotifications(list.map(item => readInSession.current.has(item.id) ? { ...item, is_read: true } : item));
+    } catch {
+      if (!signal.aborted) setNotificationsError(true);
+    } finally {
+      if (!signal.aborted) setNotificationsLoading(false);
     }
-  }, [targetAuthId, myTasks]);
-
+  }, [targetAuthId]);
   useEffect(() => {
     if (isTargetResolved) {
       fetchProfileAndTools();
@@ -374,80 +397,60 @@ const WorkerPortal = () => {
     return () => controller.abort();
   }, [activeTab, fetchWorkerDocuments, isTargetResolved, targetAuthId]);
 
+
   useEffect(() => {
-    if (isTargetResolved && !loading) {
-      fetchNotifications();
-    }
-  }, [isTargetResolved, loading, fetchNotifications]);
+    if (!isTargetResolved || !targetAuthId) return;
+    const controller = new AbortController();
+    fetchNotifications(activeTab === "notifications", controller.signal);
+    return () => controller.abort();
+  }, [activeTab, fetchNotifications, isTargetResolved, notificationRefresh, targetAuthId]);
 
-  const markTaskNotificationsAsRead = async (task) => {
-    if (!task || notifications.length === 0) return;
-
-    const cleanAddr = (task.address || "").toLowerCase().trim();
-
-    const unreadIds = notifications
-      .filter((n) => {
-        const cleanMsg = (n.message || "").toLowerCase().trim();
-        const cleanTitle = (n.title || "").toLowerCase().trim();
-        return cleanMsg.includes(cleanAddr) || cleanTitle.includes(cleanAddr);
-      })
-      .map((n) => n.id);
-
-    if (unreadIds.length > 0) {
-      setNotifications((prev) => prev.filter((n) => !unreadIds.includes(n.id)));
-      setUnreadCount((prev) => prev - unreadIds.length);
-
-      await supabase
-        .from("notifications")
-        .update({ is_read: true })
-        .in("id", unreadIds);
+  const markNotificationsAsRead = async (ids) => {
+    if (!targetAuthId || !ids.length || notificationWrite.current) return;
+    const write = {};
+    notificationWrite.current = write;
+    setNotificationsPending(true);
+    try {
+      for (let offset = 0; offset < ids.length; offset += 50) {
+        if (notificationWrite.current !== write) return;
+        const { data, error } = await supabase.from("notifications").update({ is_read: true })
+          .eq("user_id", targetAuthId).in("id", ids.slice(offset, offset + 50)).select("id");
+        if (notificationWrite.current !== write) return;
+        if (error || !data?.length) throw error ?? new Error("No notifications updated");
+        const confirmed = new Set(data.map(item => item.id));
+        for (const id of confirmed) readInSession.current.add(id);
+        setNotifications(previous => previous.map(item => confirmed.has(item.id) ? { ...item, is_read: true } : item));
+      }
+    } catch {
+      if (notificationWrite.current === write) toast.error("Не вдалося позначити сповіщення прочитаними.");
+    } finally {
+      if (notificationWrite.current === write) {
+        notificationWrite.current = null;
+        setNotificationsPending(false);
+      }
     }
   };
 
-  const markAllAsRead = async () => {
-    if (!targetAuthId) return;
-    await supabase
-      .from("notifications")
-      .update({ is_read: true })
-      .eq("user_id", targetAuthId);
-    setNotifications([]);
-    setUnreadCount(0);
-    toast.success("Всі сповіщення прочитані");
+  const markTaskNotificationsAsRead = (task, openedNotificationId) => {
+    const ids = unreadNotifications.filter(notification => {
+      const addressId = notificationAddressId(notification);
+      return notification.id === openedNotificationId ||
+        (addressId ? String(task.address_id) === addressId : notificationMentionsAddress(notification, task.address));
+    }).map(notification => notification.id);
+    markNotificationsAsRead(ids);
   };
 
-  const handleNotificationClick = async (notification) => {
-    setNotifications((prev) => prev.filter((n) => n.id !== notification.id));
-    setUnreadCount((prev) => prev - 1);
-    await supabase
-      .from("notifications")
-      .update({ is_read: true })
-      .eq("id", notification.id);
-
-    const cleanMsg = (notification.message || "").toLowerCase().trim();
-    const cleanTitle = (notification.title || "").toLowerCase().trim();
-
-    const matchedTask = myTasks.find((task) => {
-      if (!task.address) return false;
-      const cleanAddr = task.address.toLowerCase().trim();
-      return cleanMsg.includes(cleanAddr) || cleanTitle.includes(cleanAddr);
-    });
-
+  const openNotificationWork = (notification, task) => {
+    const today = assignmentWindow().today;
+    const assignedDay = workerTaskOnDay(task, today) ? today : task.schedulePeriods?.[0]?.start ?? task.date;
     setActiveTab("work");
-
-    if (matchedTask) {
-      const assignedDay = matchedTask.schedulePeriods?.[0]?.start ?? matchedTask.date;
-      if (assignedDay) setCalendarDate(parseISO(assignedDay));
-      loadTaskData(matchedTask);
-    } else {
-      setSelectedTask(null);
-      toast.error("Завдання не знайдено (можливо, воно видалене)");
-    }
+    if (assignedDay) setCalendarDate(dateFromKey(assignedDay));
+    loadTaskData(task, assignedDay || selectedDay, notification.id);
   };
-
-  const loadTaskData = (task) => {
-    setSelectedTask(task);
+  const loadTaskData = (task, day, notificationId) => {
+    setOpenedWork({ task, day });
     setAdminNote(task.admin_note || "");
-    markTaskNotificationsAsRead(task);
+    markTaskNotificationsAsRead(task, notificationId);
 
     const draftKey = `draft_${targetAuthId}_${task.id}`;
     const draft = localStorage.getItem(draftKey);
@@ -469,7 +472,7 @@ const WorkerPortal = () => {
       workerStatus: task.status || "In Process",
       notes:
         task.latestReport?.notes
-          .replace(/\[Завдання: .*?\]\n?/, "")
+          ?.replace(/\[Завдання: .*?\]\n?/, "")
           .replace(/\[Статус від працівника: .*?\]\n?/, "") || "",
       photosBefore: photosB,
       photosAfter: photosA,
@@ -575,7 +578,7 @@ const WorkerPortal = () => {
       localStorage.removeItem(`draft_${targetAuthId}_${selectedTask.id}`);
 
       toast.success("Збережено!");
-      setSelectedTask(null);
+      setOpenedWork(null);
       setFormData({
         workerStatus: "Ready",
         notes: "",
@@ -623,8 +626,7 @@ const WorkerPortal = () => {
 
   const openCalendarTask = (task, day, trigger) => {
     taskTrigger.current = trigger;
-    setCalendarDate(parseISO(day));
-    loadTaskData(task);
+    loadTaskData(task, day);
   };
 
   useEffect(() => {
@@ -651,7 +653,7 @@ const WorkerPortal = () => {
 
   return (
     <div className={styles.portalWrapper}>
-      <div className={`${styles.portalContainer} ${activeTab === "work" ? styles.calendarPortal : ""} ${activeTab === "profile" ? styles.profilePortal : ""}`}>
+      <div className={`${styles.portalContainer} ${activeTab === "work" ? styles.calendarPortal : ""} ${activeTab === "profile" ? styles.profilePortal : ""} ${activeTab === "notifications" ? styles.notificationsPortal : ""}`}>
         {isAdminView && (
           <div className={styles.adminBanner}>
             <span>👀 Режим імітації: {targetName}</span>
@@ -680,7 +682,7 @@ const WorkerPortal = () => {
                 <div className={styles.projectDetail}>
                   <button
                     ref={taskBackButton}
-                    onClick={() => setSelectedTask(null)}
+                    onClick={() => setOpenedWork(null)}
                     className={styles.backButton}
                   >
                     <FaArrowLeft /> Назад до календаря
@@ -703,7 +705,7 @@ const WorkerPortal = () => {
                     <div className={styles.detailMeta}>
                       <span>
                         <FaCalendarAlt aria-hidden="true" />
-                        <time dateTime={selectedDay}>{format(calendarDate, "d MMMM yyyy", { locale: uk })}</time>
+                        <time dateTime={workDay}>{format(dateFromKey(workDay), "d MMMM yyyy", { locale: uk })}</time>
                       </span>
                       {selectedTask.builder_name && <span>
                         <FaBuilding aria-hidden="true" />
@@ -720,7 +722,7 @@ const WorkerPortal = () => {
                       <strong>Мої роботи на цей день</strong>
                       {addressJobs.map(task => (
                         <button type="button" key={task.id} aria-pressed={task.id === selectedTask.id}
-                          onClick={() => loadTaskData(task)}>{task.task_name}</button>
+                          onClick={() => loadTaskData(task, workDay)}>{task.task_name}</button>
                       ))}
                     </nav>
                   )}
@@ -825,15 +827,15 @@ const WorkerPortal = () => {
                     </section>
                   )}
 
-                  {(dailyReportsEnabled || dailyReportPreview) && targetAuthId && workerTaskOnDay(selectedTask, selectedDay) && (
+                  {(dailyReportsEnabled || dailyReportPreview) && targetAuthId && workerTaskOnDay(selectedTask, workDay) && (
                     <WorkerDailyReport
-                      key={[targetAuthId, selectedTask.id, selectedDay].join("/")}
+                      key={[targetAuthId, selectedTask.id, workDay].join("/")}
                       workId={selectedTask.id}
-                      day={selectedDay}
+                      day={workDay}
                       workerId={targetAuthId}
                       issuedTools={profile.tools_notes}
                       preview={dailyReportPreview}
-                      editable={!isAdminView && selectedDay <= localToday}
+                      editable={!isAdminView && workDay <= localToday}
                     />
                   )}
                   {!selectedTask.scheduleOnly && (isReportApproved ? (
@@ -1030,48 +1032,15 @@ const WorkerPortal = () => {
             </div>
           )}
 
-          {activeTab === "notifications" && (
-            <div className={styles.notificationsTab}>
-              <div className={styles.notifHeaderWrapper}>
-                <h2 style={{ margin: 0 }}>Останні сповіщення</h2>
-                {notifications.length > 0 && (
-                  <button onClick={markAllAsRead} className={styles.markAllBtn}>
-                    <FaCheckDouble /> Прочитати все
-                  </button>
-                )}
-              </div>
 
-              {notifications.length === 0 ? (
-                <div className={styles.placeholderTab}>
-                  <FaBell size={40} className={styles.placeholderIcon} />
-                  <p>Немає нових сповіщень.</p>
-                </div>
-              ) : (
-                <div className={styles.notifList}>
-                  {notifications.map((n) => (
-                    <div
-                      key={n.id}
-                      className={styles.notifCard}
-                      onClick={() => handleNotificationClick(n)}
-                    >
-                      <div className={styles.notifTitleRow}>
-                        <span className={styles.notifTitle}>{n.title}</span>
-                        <span className={styles.unreadDot}></span>
-                      </div>
-                      <p className={styles.notifMessage}>{n.message}</p>
-                      <span className={styles.notifDate}>
-                        {new Date(n.created_at).toLocaleString("uk-UA", {
-                          day: "numeric",
-                          month: "short",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+          {activeTab === "notifications" && (
+            <WorkerNotifications notifications={visibleNotifications} tasks={myTasks}
+              unreadCount={unreadNotifications.length} loading={notificationsLoading}
+              error={notificationsError} pending={notificationsPending}
+              onRefresh={() => setNotificationRefresh(value => value + 1)}
+              onRead={notification => markNotificationsAsRead([notification.id])}
+              onReadAll={() => markNotificationsAsRead(unreadNotifications.map(item => item.id))}
+              onOpenWork={openNotificationWork} />
           )}
         </div>
 
@@ -1082,7 +1051,7 @@ const WorkerPortal = () => {
             }`}
             onClick={() => {
               setActiveTab("work");
-              setSelectedTask(null);
+              setOpenedWork(null);
             }}
           >
             <FaClipboardList size={20} />
@@ -1106,8 +1075,8 @@ const WorkerPortal = () => {
           >
             <FaBell size={20} />
             <span>Сповіщення</span>
-            {unreadCount > 0 && (
-              <span className={styles.badge}>{unreadCount}</span>
+            {unreadNotifications.length > 0 && (
+              <span className={styles.badge}>{unreadNotifications.length}</span>
             )}
           </button>
         </div>

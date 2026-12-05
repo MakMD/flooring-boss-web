@@ -1,3 +1,5 @@
+import { workDisplayName } from "./workDetails.js";
+
 export const hasCrew = work => (work.work_assignments ?? []).some(row => row.status === "active");
 export const dayInPeriod = (day, start, end) => Boolean(start && end && day && start <= day && day <= end);
 
@@ -77,7 +79,7 @@ export function mergeWorkerSchedule(tasks, assignments) {
       address_id: work.addresses?.id,
       address: work.addresses?.address,
       ...workerBuilderDetails(work.addresses),
-      task_name: work.work_type_templates?.name || "Невідома робота",
+      task_name: workDisplayName(work, "Невідома робота"),
       notes: work.notes,
       admin_note: work.admin_note,
       status: completed(work.status) || completed(work.addresses?.status) ? "Ready" : work.status || "Assigned",

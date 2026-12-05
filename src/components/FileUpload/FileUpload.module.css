@@ -1,26 +1,28 @@
 /* src/components/FileUpload/FileUpload.module.css */
 
 .fileUploadContainer {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
+  position: relative;
+  flex: none;
 }
 
 .fileInput {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  opacity: 0;
 }
 
 .uploadButton {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 24px;
+  padding: 7px 10px;
   background-color: var(--color-primary);
   color: white;
   border: none;
   border-radius: var(--border-radius-md);
-  font-size: 1rem;
+  font-size: .875rem;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 0.2s ease;
@@ -28,4 +30,13 @@
 
 .uploadButton:hover {
   background-color: var(--color-primary-hover);
+}
+
+.fileUploadContainer:focus-within .uploadButton {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .uploadButton { min-height: 44px; box-sizing: border-box; }
 }

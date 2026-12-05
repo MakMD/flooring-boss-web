@@ -4,7 +4,7 @@ import styles from "./WorkTypesManager.module.css";
 
 const fields = "id, person_id, start_date, end_date";
 
-export default function CrewEditor({ work, people, onSaved }) {
+export default function CrewEditor({ work, people, onSaved, suggestedWorkDate }) {
   const [rows, setRows] = useState(null);
   const [draft, setDraft] = useState(null);
   const [message, setMessage] = useState("");
@@ -70,6 +70,7 @@ export default function CrewEditor({ work, people, onSaved }) {
   const legacyIsShown = rows && work.person_id != null &&
     !rows.some(row => String(row.person_id) === String(work.person_id));
   const change = ({ target: { name, value } }) => setDraft(current => ({ ...current, [name]: value }));
+  const defaultDate = suggestedWorkDate || work.date || "";
 
   return <div className={styles.crewEditor}>
     {rows === null ? <button type="button" disabled={busy} onClick={() => run(open)}>Виконавці та періоди</button> :
@@ -93,7 +94,7 @@ export default function CrewEditor({ work, people, onSaved }) {
           <button type="button" onClick={save}>Зберегти період</button>
           <button type="button" onClick={() => setDraft(null)}>Скасувати</button>
         </div> : <button type="button" onClick={() => setDraft({
-          person_id: "", start_date: work.date || "", end_date: work.date || "",
+          person_id: "", start_date: defaultDate, end_date: defaultDate,
         })}>Додати виконавця чи період</button>}
         <button type="button" onClick={() => { setRows(null); setDraft(null); setMessage(""); }}>Закрити</button>
       </fieldset>}

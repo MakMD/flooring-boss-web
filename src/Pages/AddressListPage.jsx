@@ -34,6 +34,7 @@ import {
 import { Formik, Form, Field, ErrorMessage } from "formik";
 import * as Yup from "yup";
 import { prepareScanFiles, scanPageBase64 } from "../utils/scanFiles.js";
+import { importedWorkAmount } from "../utils/workDetails.js";
 import { pickupFieldsForCreate } from "../utils/servicePickup.js";
 
 const PAGE_SIZE = 40;
@@ -435,22 +436,11 @@ const AddressListPage = () => {
         }
 
         if (templateId) {
-          const rawAmt =
-            wt.amount !== undefined
-              ? wt.amount
-              : wt.price || wt.sq_ft || wt.total;
-          let parsedAmt = null;
-
-          if (rawAmt !== undefined && rawAmt !== null) {
-            const cleaned = String(rawAmt).replace(/[^0-9.-]+/g, "");
-            if (cleaned !== "") parsedAmt = parseFloat(cleaned);
-          }
-
           const { error: wtError } = await supabase.from("work_types").insert([
             {
               address_id: newAddressData.id,
               work_type_template_id: templateId,
-              payment_amount: parsedAmt,
+              payment_amount: importedWorkAmount(wt),
               person_id: null,
               notes: wt.notes || wt.line_notes || null,
             },

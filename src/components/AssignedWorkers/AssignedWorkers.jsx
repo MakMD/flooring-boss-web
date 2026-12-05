@@ -1,5 +1,6 @@
 import { readCalendarPages } from "../../utils/calendarPagination.js";
 import { assignmentPanelRows } from "../../utils/workAssignments.js";
+import { readWithCustomWorkName, workDisplayName } from "../../utils/workDetails.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FaUsers, FaSyncAlt, FaTimes, FaChevronLeft, FaChevronRight } from "react-icons/fa";
 import { Link } from "react-router-dom";
@@ -46,33 +47,35 @@ export default function AssignedWorkers({ children, pathname }) {
       const rows = [];
       const crewEnabled = import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true";
       const { today, tomorrow } = assignmentWindow();
-      const fields = "id, date, status, person_id, people(name), work_type_templates(name), addresses!inner(id, address, date, status, is_deleted, work_order_number)";
+      const fields = custom => `id, date, status, person_id, ${custom}people(name), work_type_templates(name), addresses!inner(id, address, date, status, is_deleted, work_order_number)`;
       if (crewEnabled) {
         const firstDay = calendarDrawer ? start : today;
         const lastDay = calendarDrawer ? end : tomorrow;
-        const scheduleFields = fields + ", work_assignments(person_id, start_date, end_date, status, people(name))";
+        const scheduleFields = custom => fields(custom) + ", work_assignments(person_id, start_date, end_date, status, people(name))";
         const [legacy, periods] = await Promise.all([
-          readCalendarPages((from, to) => {
-            const query = supabase.from("work_types").select(scheduleFields)
+          readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom => {
+            const query = supabase.from("work_types").select(scheduleFields(custom))
               .not("person_id", "is", null).eq("addresses.is_deleted", false);
             return (calendarDrawer ? query.gte("date", firstDay).lte("date", lastDay)
               : query.or(`and(date.gte.${today},date.lte.${tomorrow}),date.is.null`))
               .order("id").range(from, to);
-          }),
-          readCalendarPages((from, to) => supabase.from("work_assignments")
-            .select("id, work_types!inner(" + scheduleFields + ")")
+          })),
+          readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom => supabase.from("work_assignments")
+            .select("id, work_types!inner(" + scheduleFields(custom) + ")")
             .eq("status", "active").lte("start_date", lastDay).gte("end_date", firstDay)
-            .eq("work_types.addresses.is_deleted", false).order("id").range(from, to)),
+            .eq("work_types.addresses.is_deleted", false).order("id").range(from, to))),
         ]);
         rows.push(...assignmentPanelRows(legacy, periods, firstDay, lastDay, !calendarDrawer));
       } else {
         // Preserve the old query and its today/tomorrow fallback.
         for (let from = 0; ; from += 500) {
-          let query = supabase.from("work_types").select(fields).not("person_id", "is", null);
-          query = calendarDrawer ? query.gte("date", start).lte("date", end)
-            : query.or(`and(date.gte.${today},date.lte.${tomorrow}),date.is.null`);
-          const { data, error: fetchError } = await query.or("status.is.null,status.neq.Ready")
-            .eq("addresses.is_deleted", false).order("id").range(from, from + 499);
+          const { data, error: fetchError } = await readWithCustomWorkName(supabase, custom => {
+            let query = supabase.from("work_types").select(fields(custom)).not("person_id", "is", null);
+            query = calendarDrawer ? query.gte("date", start).lte("date", end)
+              : query.or(`and(date.gte.${today},date.lte.${tomorrow}),date.is.null`);
+            return query.or("status.is.null,status.neq.Ready")
+              .eq("addresses.is_deleted", false).order("id").range(from, from + 499);
+          });
           if (id !== request.current) return;
           if (fetchError) throw fetchError;
           rows.push(...(data || []));
@@ -189,7 +192,7 @@ export default function AssignedWorkers({ children, pathname }) {
                   <Link to={`/address/${task.addresses.id}`} onClick={() => dialog.current?.close()}>
                     {task.addresses.address}
                   </Link>
-                  <span className={styles.workName}>{task.work_type_templates?.name || "Work"}</span>
+                  <span className={styles.workName}>{workDisplayName(task, "Work")}</span>
                   {task.addresses.work_order_number && <span className={styles.workName}>WO #{task.addresses.work_order_number}</span>}
                 </li>
               ))}

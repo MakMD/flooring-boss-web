@@ -3,6 +3,7 @@ import toast from "react-hot-toast";
 import { supabase } from "../supabaseClient";
 import { StorageImage } from "./StorageMedia";
 import { readCalendarPages } from "../utils/calendarPagination";
+import { formatSquareFeet, readWithCustomWorkName, workDisplayName } from "../utils/workDetails.js";
 import {
   dailyReportPayload,
   workerReportBucket,
@@ -42,7 +43,7 @@ function ReportDetails({ report, admin = false }) {
       <dl className={styles.details}>
         {report.completed_sqft != null && <div>
           <dt>{admin ? "Completed area" : "Виконана площа"}</dt>
-          <dd>{report.completed_sqft} ft²</dd>
+          <dd>{formatSquareFeet(report.completed_sqft)}</dd>
         </div>}
         {workerReportTextFields.map(({ name, worker, admin: english }) => report[name] && (
           <div key={name}><dt>{admin ? english : worker}</dt><dd>{report[name]}</dd></div>
@@ -264,6 +265,23 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
   );
 }
 
+function AddressReportCard({ report }) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <details className={styles.panel} onToggle={event => setExpanded(event.currentTarget.open)}>
+      <summary>
+        <span className={styles.reportIdentity}>
+          <strong>{report.worker_name}</strong>
+          <span>{workDisplayName(report.work_types, report.task_name)}</span>
+        </span>
+        <time dateTime={report.report_day}>{report.report_day}</time>
+      </summary>
+      {expanded && <ReportDetails report={report} admin />}
+    </details>
+  );
+}
+
 export function AddressWorkerDailyReports({ addressId }) {
   const [reports, setReports] = useState(null);
   const [error, setError] = useState(false);
@@ -274,9 +292,9 @@ export function AddressWorkerDailyReports({ addressId }) {
     let cancelled = false;
     setReports(null);
     setError(false);
-    readCalendarPages((from, to) => supabase.from("worker_daily_updates")
-      .select(workerReportColumns).eq("address_id", addressId)
-      .order("report_day", { ascending: false }).order("id").range(from, to))
+    readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom => supabase.from("worker_daily_updates")
+      .select(custom ? workerReportColumns + ", work_types(custom_name)" : workerReportColumns).eq("address_id", addressId)
+      .order("report_day", { ascending: false }).order("id").range(from, to)))
       .then(data => { if (!cancelled) setReports(data); })
       .catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
@@ -290,18 +308,7 @@ export function AddressWorkerDailyReports({ addressId }) {
         onClick={() => setReload(value => value + 1)}>Retry</button></p> :
         reports === null ? <p role="status">Loading reports…</p> :
           reports.length === 0 ? <p>No daily progress reports yet.</p> :
-            reports.map(report => (
-              <details key={report.id} className={styles.panel}>
-                <summary>
-                  <span className={styles.reportIdentity}>
-                    <strong>{report.worker_name}</strong>
-                    <span>{report.task_name}</span>
-                  </span>
-                  <time dateTime={report.report_day}>{report.report_day}</time>
-                </summary>
-                <ReportDetails report={report} admin />
-              </details>
-            ))}
+            reports.map(report => <AddressReportCard key={report.id} report={report} />)}
     </div>
   );
 }

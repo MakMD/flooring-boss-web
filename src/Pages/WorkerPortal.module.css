@@ -609,20 +609,6 @@ details[open] > .referenceSummary > svg:last-child {
   }
 }
 
-.placeholderTab {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 60vh;
-  color: #888888;
-}
-
-.placeholderIcon {
-  margin-bottom: 16px;
-  opacity: 0.3;
-}
-
 /* --- НИЖНЯ НАВІГАЦІЯ --- */
 .bottomNav {
   position: fixed;
@@ -714,80 +700,156 @@ details[open] > .referenceSummary > svg:last-child {
 }
 
 .notificationsTab {
-  padding: 24px 20px;
-  background-color: #f5f5f5;
-  min-height: 100%;
+  padding: clamp(12px, 2vw, 20px);
+  color: var(--color-text-primary);
 }
 
-.notifHeaderWrapper {
+.notifToolbar, .notifFilters, .notifControls, .notifActions, .notifTitleRow, .notifFooter {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-bottom: 20px;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.markAllBtn {
-  background: transparent;
-  border: none;
-  color: #b02a48;
-  font-size: 0.85rem;
+.notifToolbar, .notifTitleRow, .notifFooter {
+  justify-content: space-between;
+}
+
+.notifToolbar {
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  margin-bottom: 16px;
+}
+
+.notifFilters, .notifControls, .notifActions {
+  gap: 5px;
+}
+
+.notificationsTab button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: .85rem;
   font-weight: 600;
   cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
+}
+
+.notificationsTab button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.notificationsTab button:hover:not(:disabled), .notifFilters button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-primary) 22%, var(--color-surface));
+  border-color: var(--color-primary);
+}
+
+.notificationsTab button:disabled {
+  opacity: .65;
+  cursor: default;
+}
+
+.notifFilters button > span, .notifTitleRow > span {
+  border-radius: 999px;
+  padding: 2px 7px;
+  background: color-mix(in srgb, var(--color-primary) 25%, var(--color-surface));
+  font-size: .75rem;
+}
+
+.notifGroup + .notifGroup {
+  margin-top: 16px;
+}
+
+.notifGroup h2 {
+  margin: 0 0 8px;
+  color: var(--color-text-secondary);
+  font-size: .9rem;
+  font-weight: 650;
 }
 
 .notifList {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.notifCard, .notifEmpty {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
 }
 
 .notifCard {
-  background-color: #ffffff;
-  padding: 16px;
-  border-radius: 8px;
-  border: 1px solid #e0e0e0;
-  cursor: pointer;
-  transition: background-color 0.2s;
+  padding: 12px;
+  overflow-wrap: anywhere;
 }
 
-.notifCard.notifUnread {
-  background-color: #fff9fa;
-  border-left: 4px solid #b02a48;
+.notifCard[data-unread="true"] {
+  border-inline-start: 3px solid var(--color-primary);
 }
 
-.notifTitleRow {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 6px;
+.notifTitleRow h3 {
+  margin: 0;
+  font-size: .975rem;
+  line-height: 1.35;
 }
 
-.notifTitle {
-  font-weight: 700;
-  color: #222222;
-  font-size: 1rem;
-}
-
-.unreadDot {
-  width: 10px;
-  height: 10px;
-  background-color: #b02a48;
-  border-radius: 50%;
+.notifMessage, .notifFooter time, .notifEmpty, .notifFeedback {
+  color: var(--color-text-secondary);
+  font-size: .875rem;
 }
 
 .notifMessage {
-  font-size: 0.95rem;
-  color: #555555;
-  line-height: 1.4;
-  margin: 0 0 10px 0;
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  line-height: 1.5;
 }
 
-.notifDate {
-  font-size: 0.8rem;
-  color: #aaaaaa;
+.notifFooter {
+  margin-top: 8px;
+}
+
+.notifEmpty {
+  padding: 28px 12px;
+  text-align: center;
+}
+
+.notifEmpty svg {
+  font-size: 1.25rem;
+  color: var(--color-primary);
+}
+
+.notifEmpty p {
+  margin: 8px 0 0;
+}
+
+@media (min-width: 768px) {
+  .portalContainer.notificationsPortal {
+    max-width: 820px;
+  }
+}
+
+@media (max-width: 480px) {
+  .notifToolbar, .notifFooter {
+    align-items: flex-start;
+  }
+
+  .notifFooter {
+    flex-direction: column;
+  }
 }
 
 /* --- БЛОК ІНСТРУКЦІЙ ДЛЯ ПРАЦІВНИКА --- */

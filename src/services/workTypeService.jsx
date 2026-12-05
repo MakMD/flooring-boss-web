@@ -108,15 +108,18 @@ export const addWorkTypeAndInvoice = async (workTypeData, onWorkSaved) => {
   return newWorkType;
 };
 
-export const updateWorkTypeAndInvoice = async (workType, onWorkSaved) => {
+export const updateWorkTypeAndInvoice = async (workType, onWorkSaved, { syncInvoice = true } = {}) => {
   const { data: saved, error: workTypeError } = await supabase
     .from("work_types")
     .update({
       work_type_template_id: workType.work_type_template_id,
-      person_id: workType.person_id || null,
-      payment_amount: workType.payment_amount,
+      ...(Object.hasOwn(workType, "custom_name") ? { custom_name: workType.custom_name } : {}),
       notes: workType.notes,
-      date: workType.date || null, // Зберігаємо нову дату роботи
+      ...(syncInvoice ? {
+        person_id: workType.person_id || null,
+        payment_amount: workType.payment_amount,
+        date: workType.date || null,
+      } : {}),
     })
     .eq("id", workType.id).select("id").maybeSingle();
 
@@ -126,6 +129,7 @@ export const updateWorkTypeAndInvoice = async (workType, onWorkSaved) => {
   }
 
   onWorkSaved?.();
+  if (!syncInvoice) return true;
   try {
     await syncWorkInvoice(workType);
     return true;

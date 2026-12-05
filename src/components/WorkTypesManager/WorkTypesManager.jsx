@@ -1,7 +1,7 @@
 import CrewEditor from "./CrewEditor";
-import { withWorkTypeArchive } from "../../utils/workTypeArchive.js";
+import { maxCustomWorkNameLength, workDisplayName } from "../../utils/workDetails.js";
 // src/components/WorkTypesManager/WorkTypesManager.jsx
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import { supabase } from "../../supabaseClient";
 import toast from "react-hot-toast";
@@ -21,30 +21,26 @@ import {
   deleteWorkTypeAndInvoice,
 } from "../../services/workTypeService";
 
-const SearchableSelect = ({ options, value, onChange, onCreate, placeholder }) => {
+const SearchableSelect = ({ options, value, customName, onChange, onCustomName, placeholder }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
-  const [creating, setCreating] = useState(false);
   const wrapperRef = useRef(null);
+  const selectedName = customName || options.find(opt => opt.id === value)?.name || "";
 
   useEffect(() => {
-    if (!isOpen) {
-      const selectedOption = options.find((opt) => opt.id === value);
-      setSearchTerm(selectedOption ? selectedOption.name : "");
-    }
-  }, [value, options, isOpen]);
+    if (!isOpen) setSearchTerm(selectedName);
+  }, [selectedName, isOpen]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
         setIsOpen(false);
-        const selectedOption = options.find((opt) => opt.id === value);
-        setSearchTerm(selectedOption ? selectedOption.name : "");
+        setSearchTerm(selectedName);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [options, value]);
+  }, [selectedName]);
 
   const filteredOptions = options.filter((opt) =>
     opt.name.toLowerCase().includes(searchTerm.toLowerCase()),
@@ -52,21 +48,17 @@ const SearchableSelect = ({ options, value, onChange, onCreate, placeholder }) =
 
   const typedName = searchTerm.trim();
   const exactOption = options.find(opt => opt.name.trim().toLowerCase() === typedName.toLowerCase());
-  const canCreate = Boolean(typedName && !exactOption);
+  const canUseCustom = Boolean(onCustomName && typedName && typedName.length <= maxCustomWorkNameLength);
   const select = (template) => {
     onChange(template.id);
     setSearchTerm(template.name);
     setIsOpen(false);
   };
-  const create = async () => {
-    if (!canCreate || creating) return;
-    setCreating(true);
-    try {
-      const template = await onCreate(typedName);
-      if (template) select(template);
-    } finally {
-      setCreating(false);
-    }
+  const selectCustomName = () => {
+    if (!canUseCustom) return;
+    onCustomName(typedName);
+    setSearchTerm(typedName);
+    setIsOpen(false);
   };
 
   return (
@@ -80,13 +72,13 @@ const SearchableSelect = ({ options, value, onChange, onCreate, placeholder }) =
         className={styles.searchableInput}
         placeholder={placeholder}
         value={searchTerm}
-        readOnly={creating}
+        aria-label={placeholder}
         onKeyDown={(event) => {
           if (event.key === "Escape") setIsOpen(false);
           if (event.key !== "Enter" || !isOpen || event.nativeEvent.isComposing) return;
           event.preventDefault();
           if (exactOption) select(exactOption);
-          else void create();
+          else selectCustomName();
         }}
         onChange={(e) => {
           setSearchTerm(e.target.value);
@@ -104,20 +96,22 @@ const SearchableSelect = ({ options, value, onChange, onCreate, placeholder }) =
               <li
                 key={opt.id}
                 className={styles.searchableOption}
-                onClick={() => {
-                  onChange(opt.id);
-                  setSearchTerm(opt.name);
-                  setIsOpen(false);
-                }}
+                onClick={() => select(opt)}
               >
                 {opt.name}
               </li>
             ))
           ) : null}
-          {canCreate && <li>
-            <button type="button" className={styles.createTemplateOption} disabled={creating} onClick={create}>
-              {creating ? "Створення…" : "Створити тип «" + typedName + "»"}
+          {canUseCustom && <li>
+            <button type="button" className={styles.createTemplateOption} onClick={selectCustomName}>
+              {"Використати разову назву «" + typedName + "»"}
             </button>
+          </li>}
+          {onCustomName && customName && <li>
+            <button type="button" className={styles.createTemplateOption} onClick={() => {
+              onCustomName(null);
+              setIsOpen(false);
+            }}>Прибрати разову назву</button>
           </li>}
         </ul>
       )}
@@ -125,7 +119,7 @@ const SearchableSelect = ({ options, value, onChange, onCreate, placeholder }) =
   );
 };
 
-const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
+const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, suggestedWorkDate = "" }) => {
   const { hash } = useLocation();
   const managerRef = useRef(null);
   const [workTypes, setWorkTypes] = useState([]);
@@ -135,56 +129,18 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
     onSaved?.();
   };
   const [people, setPeople] = useState([]);
-  const { workTypeTemplates: loadedTemplates, loading: listsLoading } = useAdminLists();
-  const [createdTemplates, setCreatedTemplates] = useState([]);
-  const workTypeTemplates = useMemo(() => [
-    ...loadedTemplates,
-    ...createdTemplates.filter(template => !loadedTemplates.some(loaded => loaded.id === template.id)),
-  ], [loadedTemplates, createdTemplates]);
-  const pendingTemplate = useRef(false);
-
-  const createTemplate = async (name) => {
-    if (pendingTemplate.current) return null;
-    pendingTemplate.current = true;
-    try {
-      // Escape ILIKE wildcards so typed punctuation means a literal character.
-      const pattern = name.replace(/[\\%_]/g, char => "\\" + char);
-      const { data: existing, error: lookupError } = await withWorkTypeArchive(supabase, (supported) =>
-        supabase.from("work_type_templates").select(supported ? "id, name, is_archived" : "id, name")
-          .ilike("name", pattern).maybeSingle());
-      if (lookupError) throw lookupError;
-
-      if (existing?.is_archived) {
-        toast.error("Цей тип в архіві. Відновіть його в Admin → Work Types.");
-        return null;
-      }
-
-      let template = existing;
-      if (!template) {
-        const { data, error } = await supabase.from("work_type_templates")
-          .insert({ name }).select("id, name").single();
-        if (error || !data) throw error || new Error("Unconfirmed template creation");
-        template = data;
-      }
-      setCreatedTemplates(current => current.some(item => item.id === template.id)
-        ? current : [...current, template]);
-      return template;
-    } catch {
-      toast.error("Не вдалося зберегти тип роботи. Спробуйте ще раз.");
-      return null;
-    } finally {
-      pendingTemplate.current = false;
-    }
-  };
+  const { workTypeTemplates, loading: listsLoading } = useAdminLists();
+  const customNamesAvailable = Object.hasOwn(addressData ?? {}, "planned_sqft");
   const [loading, setLoading] = useState(true);
 
   const [visibleNoteIds, setVisibleNoteIds] = useState({});
 
   const [newWorkType, setNewWorkType] = useState({
     work_type_template_id: "",
+    custom_name: null,
     person_id: "",
     payment_amount: "",
-    date: "",
+    date: suggestedWorkDate,
   });
 
   useEffect(() => {
@@ -273,14 +229,15 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
   };
 
   const handleDuplicateWorkType = async (wt) => {
-    if (wt.work_type_template_id != null &&
-        !workTypeTemplates.some(template => template.id === wt.work_type_template_id)) {
+    const activeTemplate = workTypeTemplates.some(template => template.id === wt.work_type_template_id);
+    if (wt.work_type_template_id != null && !activeTemplate && !wt.custom_name) {
       toast.error("Для копії виберіть активний тип роботи.");
       return;
     }
     const payload = {
       address_id: addressId,
-      work_type_template_id: wt.work_type_template_id,
+      work_type_template_id: activeTemplate ? wt.work_type_template_id : null,
+      ...(customNamesAvailable ? { custom_name: wt.custom_name || null } : {}),
       person_id: null,
       payment_amount: wt.payment_amount ? parseFloat(wt.payment_amount) : 0,
       notes: wt.notes || wt.line_notes || null,
@@ -300,14 +257,15 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
   };
 
   const handleAddWorkType = async () => {
-    if (!newWorkType.work_type_template_id) {
-      toast.error("Please select a Work Type first.");
+    if (!newWorkType.work_type_template_id && !newWorkType.custom_name) {
+      toast.error("Виберіть шаблон або використайте разову назву.");
       return;
     }
 
     const payload = {
       address_id: addressId,
-      work_type_template_id: newWorkType.work_type_template_id,
+      work_type_template_id: newWorkType.work_type_template_id || null,
+      ...(customNamesAvailable ? { custom_name: newWorkType.custom_name } : {}),
       person_id: newWorkType.person_id || null,
       payment_amount: newWorkType.payment_amount
         ? parseFloat(newWorkType.payment_amount)
@@ -320,9 +278,10 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
       refreshAfterSave();
       setNewWorkType({
         work_type_template_id: "",
+        custom_name: null,
         person_id: "",
         payment_amount: "",
-        date: "",
+        date: suggestedWorkDate,
       });
     });
     if (addedWorkType?.person_id) await sendNotification(addedWorkType.person_id);
@@ -332,13 +291,22 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
     const workTypeToUpdate = workTypes.find((wt) => wt.id === id);
     if (!workTypeToUpdate) return;
 
-    const { data: originalWorkType } = await supabase
+    const { data: originalWorkType, error } = await supabase
       .from("work_types")
-      .select("person_id")
+      .select("*")
       .eq("id", id)
       .single();
+    if (error || !originalWorkType) {
+      toast.error("Failed to confirm the existing work.");
+      return;
+    }
+    if ((originalWorkType.work_type_template_id || originalWorkType.custom_name) &&
+        !workTypeToUpdate.work_type_template_id && !workTypeToUpdate.custom_name) {
+      toast.error("Виберіть шаблон або використайте разову назву.");
+      return;
+    }
 
-    const oldPersonId = originalWorkType?.person_id;
+    const oldPersonId = originalWorkType.person_id;
 
     const noteToSave =
       workTypeToUpdate.notes !== undefined && workTypeToUpdate.notes !== null
@@ -348,23 +316,30 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
     const updatePayload = {
       ...workTypeToUpdate,
       work_type_template_id: workTypeToUpdate.work_type_template_id || null,
+      ...(customNamesAvailable ? { custom_name: workTypeToUpdate.custom_name || null } : {}),
       person_id: workTypeToUpdate.person_id || null,
       payment_amount: workTypeToUpdate.payment_amount
         ? parseFloat(workTypeToUpdate.payment_amount)
-        : 0,
+        : originalWorkType.payment_amount == null ? null : 0,
       notes: noteToSave,
       admin_note: workTypeToUpdate.admin_note || null,
       date: workTypeToUpdate.date || null,
     };
+    const nameChanged = (originalWorkType.custom_name ?? null) !== (updatePayload.custom_name ?? null) ||
+      String(originalWorkType.work_type_template_id ?? "") !== String(updatePayload.work_type_template_id ?? "");
+    const billingChanged = String(oldPersonId ?? "") !== String(updatePayload.person_id ?? "") ||
+      (originalWorkType.date || null) !== updatePayload.date ||
+      (originalWorkType.payment_amount == null ? null : Number(originalWorkType.payment_amount)) !== updatePayload.payment_amount;
+    const syncInvoice = !nameChanged || billingChanged;
 
     let workSaved = false;
     try {
       const invoiceSaved = await updateWorkTypeAndInvoice(updatePayload, () => {
         workSaved = true;
         refreshAfterSave();
-      });
+      }, { syncInvoice });
       if (invoiceSaved) {
-        toast.success("Work type & invoice updated successfully!");
+        toast.success(syncInvoice ? "Work type & invoice updated successfully!" : "Work name updated successfully!");
       } else if (workSaved) {
         toast.error("Work saved. Invoice sync failed; review the invoice.");
       }
@@ -429,15 +404,15 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
             <div className={styles.workTypeItem}>
               <SearchableSelect
                 options={optionsForExistingWork(wt)}
-                onCreate={createTemplate}
+                customName={wt.custom_name}
+                onCustomName={customNamesAvailable ? name => setWorkTypes(current =>
+                  current.map(work => work.id === wt.id ? { ...work, custom_name: name } : work)) : undefined}
                 value={wt.work_type_template_id}
                 placeholder="Пошук роботи..."
-                onChange={(val) =>
-                  handleInputChange(
-                    { target: { name: "work_type_template_id", value: val } },
-                    wt.id,
-                  )
-                }
+                onChange={val => setWorkTypes(current => current.map(work => work.id === wt.id
+                  ? { ...work, work_type_template_id: val, ...(customNamesAvailable ? { custom_name: null } : {}),
+                    work_type_templates: optionsForExistingWork(wt).find(template => template.id === val) }
+                  : work))}
               />
 
               <select
@@ -463,7 +438,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
                 type="date"
                 name="date"
                 id={"work-date-" + wt.id}
-                aria-label={"Дата виконання: " + (wt.work_type_templates?.name || "робота")}
+                aria-label={"Дата виконання: " + workDisplayName(wt, "робота")}
                 title="Дата виконання цієї роботи"
                 value={wt.date || ""}
                 onChange={(e) => handleInputChange(e, wt.id)}
@@ -515,7 +490,9 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
               </div>
             </div>
 
-            {import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true" && <CrewEditor work={wt} people={people} onSaved={refreshAfterSave} />}
+            {import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true" && (
+              <CrewEditor work={wt} people={people} suggestedWorkDate={suggestedWorkDate} onSaved={refreshAfterSave} />
+            )}
 
             {/* РЕДАГУВАННЯ ДВОХ ТИПІВ НОТАТОК */}
             {visibleNoteIds[wt.id] ? (
@@ -634,14 +611,13 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
         <div className={styles.addWorkTypeForm}>
           <SearchableSelect
             options={workTypeTemplates}
-            onCreate={createTemplate}
+            customName={newWorkType.custom_name}
+            onCustomName={customNamesAvailable ? name => setNewWorkType(current =>
+              ({ ...current, custom_name: name, work_type_template_id: "" })) : undefined}
             value={newWorkType.work_type_template_id}
             placeholder="Введіть назву роботи..."
-            onChange={(val) =>
-              handleNewInputChange({
-                target: { name: "work_type_template_id", value: val },
-              })
-            }
+            onChange={val => setNewWorkType(current =>
+              ({ ...current, work_type_template_id: val, custom_name: null }))}
           />
 
           <select
@@ -667,6 +643,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId }) => {
             type="date"
             name="date"
             title="Дата виконання цієї роботи"
+            aria-label="Дата виконання нової роботи"
             value={newWorkType.date || ""}
             onChange={handleNewInputChange}
             className={styles.inputDate}

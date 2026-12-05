@@ -80,8 +80,7 @@
 
 .noItemsMessage {
   color: var(--color-text-secondary);
-  padding: 20px;
-  text-align: center;
-  background-color: var(--color-background);
-  border-radius: 8px;
+  margin: 0;
+  font-size: .9rem;
+  font-style: italic;
 }

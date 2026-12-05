@@ -7,3 +7,7 @@ export function isImageFile(reference) {
   if (!reference) return false;
   return /\.(jpe?g|png|gif|webp|bmp|avif)$/i.test(fileName(reference));
 }
+
+export function fileType(reference) {
+  return /[^.]\.([a-z0-9]{1,8})$/i.exec(fileName(reference))?.[1].toUpperCase() ?? "Файл";
+}

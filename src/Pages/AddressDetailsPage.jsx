@@ -1,5 +1,6 @@
 // src/Pages/AddressDetailsPage.jsx
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useParams, useNavigate } from "react-router-dom";
 import { supabase } from "../supabaseClient";
 import {
@@ -8,7 +9,6 @@ import {
   FaEdit,
   FaCheck,
   FaTrash,
-  FaFileAlt,
   FaTimes,
   FaFilePdf,
   FaCheckCircle,
@@ -25,10 +25,12 @@ import styles from "./AddressDetailsPage.module.css";
 import commonStyles from "../styles/common.module.css";
 import toast from "react-hot-toast";
 import FileUpload from "../components/FileUpload/FileUpload";
+import AddressFileGallery from "../components/AddressFileGallery";
 import { useAdminLists } from "../hooks/useAdminLists";
 import WorkTypesManager from "../components/WorkTypesManager/WorkTypesManager";
 import { StorageImage, StorageLink } from "../components/StorageMedia";
 import { AddressWorkerDailyReports } from "../components/WorkerDailyReport";
+import { formatSquareFeet, plannedSquareFeet, readWithCustomWorkName, workDisplayName } from "../utils/workDetails.js";
 import { resolveStorageUrl } from "../utils/storageUrl";
 import MaterialsManager from "../components/MaterialsManager/MaterialsManager";
 import { fileName as displayFileName, isImageFile } from "../utils/filePresentation.js";
@@ -43,62 +45,7 @@ const getStatusStyle = (status) => {
   return { bg: "rgba(255, 193, 7, 0.15)", color: "#d39e00" };
 };
 
-const FileListItem = ({
-  bucketName,
-  fileIdentifier,
-  onDelete,
-  onImageClick,
-  allImages,
-}) => {
-  const handleLinkClick = (e) => {
-    if (isImage(fileIdentifier)) {
-      e.preventDefault();
-      const index = allImages.indexOf(fileIdentifier);
-      onImageClick(allImages, Math.max(0, index), bucketName);
-    }
-  };
-
-  const fileName = displayFileName(fileIdentifier);
-
-  return (
-    <li className={styles.mediaItem}>
-      <div className={styles.mediaPreview}>
-        {isImage(fileIdentifier) ? <StorageImage
-          bucket={bucketName} src={fileIdentifier} alt={fileName}
-          className={styles.mediaThumbnail} loading="lazy" role="button" tabIndex={0}
-          aria-label={`Відкрити фото ${fileName}`} onClick={handleLinkClick}
-          onKeyDown={(event) => { if (["Enter", " "].includes(event.key)) handleLinkClick(event); }}
-        /> : <StorageLink bucket={bucketName} href={fileIdentifier} target="_blank" rel="noopener noreferrer" className={styles.documentPreview} aria-label={`Відкрити файл ${fileName}`}>
-          {/\.pdf$/i.test(fileName) ? <FaFilePdf /> : <FaFileAlt />}
-          <span>{/\.pdf$/i.test(fileName) ? "PDF" : "Документ"}</span>
-        </StorageLink>}
-      </div>
-      <div className={styles.mediaCaption}>
-      <StorageLink
-        bucket={bucketName}
-        href={fileIdentifier}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={styles.mediaName}
-        onClick={handleLinkClick}
-      >
-        {fileName}
-      </StorageLink>
-      <div style={{ display: "flex", gap: "8px" }}>
-        <button
-          onClick={() => onDelete(fileIdentifier)}
-          className={commonStyles.buttonIcon}
-          aria-label={`Видалити ${fileName}`}
-        >
-          <FaTrash />
-        </button>
-      </div>
-      </div>
-    </li>
-  );
-};
-
-const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
+const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggestedWorkDate }) => {
   const { addressId: routeAddressId } = useParams();
   const addressId = embeddedAddressId ?? routeAddressId;
   const embedded = embeddedAddressId != null;
@@ -116,7 +63,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
   const [editedData, setEditedData] = useState({
     address: "",
     sq_ft_notes: [],
-    total_amount: "",
+    planned_sqft: "",
     date: "",
     status: "",
     builder_id: "",
@@ -131,6 +78,18 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
   const [lightboxBucket, setLightboxBucket] = useState("worker-photos");
   const [lightboxImages, setLightboxImages] = useState([]);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  const lightboxRef = useRef(null);
+  const lightboxOpen = lightboxImages.length > 0;
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const trigger = document.activeElement;
+    const dialog = lightboxRef.current;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, [lightboxOpen]);
 
   const [zoomScale, setZoomScale] = useState(1);
   const [imgPosition, setImgPosition] = useState({ x: 0, y: 0 });
@@ -151,11 +110,11 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
         .select("*, builders(name), stores(name)")
         .eq("id", addressId)
         .single(),
-      supabase
+      readWithCustomWorkName(supabase, custom => supabase
         .from("daily_reports")
-        .select(`*, work_types (id, status, work_type_templates (name))`)
+        .select(`*, work_types (id, status, ${custom}work_type_templates (name))`)
         .eq("address_id", addressId)
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false })),
     ]);
 
     if (addrRes.error) {
@@ -169,7 +128,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
     setEditedData({
       address: addrRes.data.address || "",
       sq_ft_notes: addrRes.data.sq_ft_notes || [],
-      total_amount: addrRes.data.total_amount || "",
+      planned_sqft: addrRes.data.planned_sqft ?? "",
       date: addrRes.data.date || "",
       status: addrRes.data.status || "In Process",
       builder_id: addrRes.data.builder_id || "",
@@ -244,22 +203,14 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
     setLightboxImages([]);
     setZoomScale(1);
     setImgPosition({ x: 0, y: 0 });
+    setIsDragging(false);
   };
 
-  const showNextImage = (e) => {
-    e.stopPropagation();
-    setCurrentImageIndex((prev) => (prev + 1) % lightboxImages.length);
+  const stepImage = (step) => {
+    setCurrentImageIndex(prev => (prev + step + lightboxImages.length) % lightboxImages.length);
     setZoomScale(1);
     setImgPosition({ x: 0, y: 0 });
-  };
-
-  const showPrevImage = (e) => {
-    e.stopPropagation();
-    setCurrentImageIndex(
-      (prev) => (prev - 1 + lightboxImages.length) % lightboxImages.length,
-    );
-    setZoomScale(1);
-    setImgPosition({ x: 0, y: 0 });
+    setIsDragging(false);
   };
 
   const handleWheel = (e) => {
@@ -335,11 +286,18 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
   };
 
   const handleSaveChanges = async () => {
+    let areaUpdate = {};
+    if (Object.hasOwn(addressData, "planned_sqft")) {
+      try {
+        areaUpdate = { planned_sqft: plannedSquareFeet(editedData.planned_sqft) };
+      } catch (error) {
+        toast.error(error.message);
+        return;
+      }
+    }
     const updates = {
       address: editedData.address.trim(),
-      total_amount: editedData.total_amount
-        ? parseFloat(editedData.total_amount)
-        : null,
+      ...areaUpdate,
       date: editedData.date || null,
       status: editedData.status,
       builder_id: editedData.builder_id || null,
@@ -434,6 +392,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
     ),
   ].filter(Boolean);
   const uniqueOriginals = [...new Set(originalPhotos)];
+  const originalImages = uniqueOriginals.filter(isImage);
   const standardFiles = (addressData.files || []).filter(
     (f) => f && !f.includes("original-photos"),
   );
@@ -545,44 +504,20 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
                     <p>{addressData.date || "N/A"}</p>
                   )}
                 </div>
-                <div
-                  className={styles.detailItem}
-                  style={{
-                    gridColumn: "1 / -1",
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "flex-start",
-                    gap: "8px",
-                  }}
-                >
-                  <label style={{ fontSize: "1.1rem" }}>Total Amount</label>
-                  {isEditing ? (
+                <div className={styles.detailItem}>
+                  <label htmlFor="address-planned-sqft">Planned Area (ft²)</label>
+                  {isEditing && Object.hasOwn(addressData, "planned_sqft") ? (
                     <input
-                      type="number"
-                      name="total_amount"
-                      value={editedData.total_amount}
+                      id="address-planned-sqft"
+                      type="text"
+                      inputMode="decimal"
+                      name="planned_sqft"
+                      value={editedData.planned_sqft}
                       onChange={handleInputChange}
                       className={styles.editInput}
-                      style={{
-                        textAlign: "right",
-                        fontSize: "1.2rem",
-                        padding: "12px",
-                        width: "100%",
-                      }}
                     />
                   ) : (
-                    <p
-                      style={{
-                        textAlign: "right",
-                        fontSize: "1.5rem",
-                        fontWeight: "bold",
-                        width: "100%",
-                      }}
-                    >
-                      {addressData.total_amount
-                        ? `$${addressData.total_amount.toFixed(2)}`
-                        : "N/A"}
-                    </p>
+                    <p>{formatSquareFeet(addressData.planned_sqft)}</p>
                   )}
                 </div>
               </div>
@@ -593,91 +528,78 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
               isEditing) && (
               <div className={styles.detailCard}>
                 <h3>Scanned Document & AI Notes</h3>
-                <div className={styles.cardContentWrapper}>
-                  {uniqueOriginals.length > 0 && (
-                    <div
-                      className={styles.detailItem}
-                      style={{ gridTemplateColumns: "1fr", gap: "8px" }}
-                    >
-                      <label>
-                        Original Documents ({uniqueOriginals.length})
-                      </label>
-                      <div
-                        style={{
-                          display: "flex",
-                          gap: "10px",
-                          flexWrap: "wrap",
-                          marginTop: "4px",
-                        }}
-                      >
-                        {uniqueOriginals.map((url, idx) => (
-                          <div key={idx} style={{ position: "relative" }}>
-                            {isImage(url) ? (
-                              <StorageImage
-                                bucket="original-photos"
-                                src={url}
-                                alt={`Scanned Document ${idx + 1}`}
-                                className={styles.originalPhoto}
-                                onClick={() =>
-                                  openLightbox(
-                                    uniqueOriginals.filter(isImage),
-                                    uniqueOriginals
-                                      .filter(isImage)
-                                      .indexOf(url),
-                                    "original-photos",
-                                  )
-                                }
-                              />
-                            ) : (
-                              <StorageLink
-                                bucket="original-photos"
-                                href={url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className={styles.pdfLinkBox}
-                              >
-                                <FaFilePdf size={30} color="#dc3545" />
-                                <span>View PDF {idx + 1}</span>
-                              </StorageLink>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div
-                    className={styles.detailItem}
-                    style={{ gridTemplateColumns: "1fr", gap: "8px" }}
-                  >
-                    <label>AI Instructions / Translation</label>
-                    {isEditing ? (
-                      <textarea
-                        name="ai_translation"
-                        value={editedData.ai_translation}
-                        onChange={handleInputChange}
-                        className={styles.editInput}
-                        style={{ minHeight: "120px", resize: "vertical" }}
-                        placeholder="AI translation will appear here..."
-                      />
-                    ) : (
-                      <div className={styles.aiNotesBox}>
-                        {aiNotes ? (
-                          <>
-                            <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{aiNotesPreview}</p>
-                            {embedded && aiNotes.length > 240 && <button type="button"
-                              className={styles.embeddedNotesToggle} aria-expanded={showFullAiNotes}
-                              onClick={() => setShowFullAiNotes(value => !value)}>
-                              {showFullAiNotes ? "Згорнути текст" : "Показати весь текст"}
-                            </button>}
-                          </>
-                        ) : (
-                          <span className={styles.noItemsMessage}>
-                            No AI instructions available.
-                          </span>
-                        )}
+                <div className={`${styles.cardContentWrapper} ${styles.scanContent}`}>
+                  <div className={`${styles.scanLayout} ${uniqueOriginals.length > 0 ? styles.scanWithOriginals : ""}`}>
+                    {uniqueOriginals.length > 0 && (
+                      <div className={styles.scanGroup}>
+                        <h4>
+                          Original Documents ({uniqueOriginals.length})
+                        </h4>
+                        <div className={styles.scanFiles}>
+                          {uniqueOriginals.map((url, idx) => (
+                            <div key={url} className={styles.scanFile}>
+                              {isImage(url) ? (
+                                <>
+                                  <StorageImage
+                                    bucket="original-photos"
+                                    src={url}
+                                    alt=""
+                                    className={styles.originalPhoto}
+                                    loading="lazy"
+                                  />
+                                  <button type="button" className={styles.scanOpen}
+                                    aria-label={`View scanned document ${idx + 1}`}
+                                    onClick={() => openLightbox(originalImages, originalImages.indexOf(url), "original-photos")} />
+                                </>
+                              ) : (
+                                <StorageLink
+                                  bucket="original-photos"
+                                  href={url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={styles.pdfLinkBox}
+                                >
+                                  <FaFilePdf size={20} color="#dc3545" aria-hidden="true" />
+                                  <span>View PDF {idx + 1}</span>
+                                </StorageLink>
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
+
+                    <div className={styles.scanGroup}>
+                      <h4>AI Instructions / Translation</h4>
+                      {isEditing ? (
+                        <textarea
+                          name="ai_translation"
+                          aria-label="AI Instructions / Translation"
+                          value={editedData.ai_translation}
+                          onChange={handleInputChange}
+                          className={styles.editInput}
+                          style={{ minHeight: "120px", resize: "vertical" }}
+                          placeholder="AI translation will appear here..."
+                        />
+                      ) : (
+                        <div className={styles.aiNotesBox}>
+                          {aiNotes ? (
+                            <>
+                              <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{aiNotesPreview}</p>
+                              {embedded && aiNotes.length > 240 && <button type="button"
+                                className={styles.embeddedNotesToggle} aria-expanded={showFullAiNotes}
+                                onClick={() => setShowFullAiNotes(value => !value)}>
+                                {showFullAiNotes ? "Згорнути текст" : "Показати весь текст"}
+                              </button>}
+                            </>
+                          ) : (
+                            <span className={styles.noItemsMessage}>
+                              No AI instructions available.
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -687,8 +609,8 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
           {sections !== "primary" && <div className={styles.gridColumn}>
             <div className={styles.detailCard}>
               <h3>Worker Daily Reports</h3>
-              <div className={styles.cardContentWrapper}>
-                <AddressWorkerDailyReports addressId={addressId} />
+              <div className={`${styles.cardContentWrapper} ${styles.reportsContent}`}>
+                <AddressWorkerDailyReports key={addressId} addressId={addressId} />
                 {reports.length > 0 ? (
                   <div className={styles.reportsList}>
                     {reports.map((report) => {
@@ -745,14 +667,8 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
 
                               <div style={{ marginTop: "4px" }}>
                                 {(() => {
-                                  let taskName = null;
-                                  if (
-                                    report.work_types?.work_type_templates?.name
-                                  ) {
-                                    taskName =
-                                      report.work_types.work_type_templates
-                                        .name;
-                                  } else if (
+                                  let taskName = workDisplayName(report.work_types);
+                                  if (!taskName &&
                                     report.notes &&
                                     report.notes.includes("[Завдання: ")
                                   ) {
@@ -925,7 +841,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
                   </div>
                 ) : (
                   <p className={styles.noItemsMessage}>
-                    No reports submitted by workers yet.
+                    No legacy completion reports submitted yet.
                   </p>
                 )}
               </div>
@@ -970,30 +886,16 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
             </div>
 
             <div className={styles.detailCard}>
-              <h3>Files & Photos</h3>
-              <div className={styles.cardContentWrapper}>
+              <div className={styles.filesHeader}>
+                <h3>Files & Photos</h3>
                 <FileUpload
                   bucketName={BUCKET_NAME}
                   onUploadSuccess={handleFileUploaded}
                 />
-                {standardFiles.length > 0 ? (
-                  <ul className={styles.mediaGrid}>
-                    {standardFiles.map((id) => (
-                      <FileListItem
-                        key={id}
-                        bucketName={BUCKET_NAME}
-                        fileIdentifier={id}
-                        onDelete={handleFileDelete}
-                        onImageClick={openLightbox}
-                        allImages={standardFiles.filter(isImage)}
-                      />
-                    ))}
-                  </ul>
-                ) : (
-                  <p className={styles.noItemsMessage}>
-                    No files uploaded yet.
-                  </p>
-                )}
+              </div>
+              <div className={styles.cardContentWrapper}>
+                <AddressFileGallery key={addressId} files={standardFiles} bucket={BUCKET_NAME}
+                  onDelete={handleFileDelete} onImageClick={openLightbox} />
               </div>
             </div>
 
@@ -1017,6 +919,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
                 addressData={addressData}
                 onSaved={onSaved}
                 focusWorkId={focusWorkId}
+                suggestedWorkDate={suggestedWorkDate}
               />
             </div>
           </div>
@@ -1027,37 +930,28 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
     <div className={embedded ? styles.embeddedContainer : styles.pageContainer}>
       <div className={styles.mobileLayout}>
         {/* === LIGHTBOX З КНОПКАМИ SHARE ТА DOWNLOAD === */}
-        {lightboxImages.length > 0 && (
-          <div
+        {lightboxOpen && createPortal(
+          <dialog
+            ref={lightboxRef}
             className={styles.lightbox}
-            onClick={closeLightbox}
-            onWheel={handleWheel}
+            aria-label="Перегляд фотографій"
+            onClick={event => { if (event.target === event.currentTarget) closeLightbox(); }}
+            onCancel={event => { event.preventDefault(); closeLightbox(); }}
+            onKeyDown={event => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                closeLightbox();
+              } else if (lightboxImages.length > 1 && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
+                event.preventDefault();
+                stepImage(event.key === "ArrowLeft" ? -1 : 1);
+              }
+            }}
           >
-            <div
-              style={{
-                position: "absolute",
-                top: "20px",
-                right: "20px",
-                display: "flex",
-                gap: "12px",
-                zIndex: 100000,
-              }}
-            >
+            <div className={styles.lightboxActions}>
               {/* КНОПКА SHARE / WHATSAPP */}
               <button
-                style={{
-                  background: "rgba(0,0,0,0.6)",
-                  border: "none",
-                  color: "white",
-                  fontSize: "1.2rem",
-                  cursor: "pointer",
-                  padding: "10px 14px",
-                  borderRadius: "8px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  transition: "background 0.2s",
-                }}
+                type="button"
                 onClick={async (e) => {
                   e.stopPropagation();
                   let url;
@@ -1093,6 +987,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
                   }
                 }}
                 title="Відправити фото"
+                aria-label="Відправити фото"
               >
                 <FaShareAlt />
               </button>
@@ -1104,21 +999,8 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
                 download={`photo_${currentImageIndex}.jpg`}
                 target="_blank"
                 rel="noopener noreferrer"
-                style={{
-                  background: "rgba(0,0,0,0.6)",
-                  border: "none",
-                  color: "white",
-                  fontSize: "1.2rem",
-                  cursor: "pointer",
-                  padding: "10px 14px",
-                  borderRadius: "8px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  transition: "background 0.2s",
-                  textDecoration: "none",
-                }}
                 title="Завантажити фото на ПК"
+                aria-label="Завантажити фото"
                 onClick={(e) => e.stopPropagation()}
               >
                 <FaDownload />
@@ -1126,39 +1008,29 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
 
               {/* КНОПКА ЗАКРИТТЯ */}
               <button
-                style={{
-                  background: "rgba(0,0,0,0.6)",
-                  border: "none",
-                  color: "white",
-                  fontSize: "1.2rem",
-                  cursor: "pointer",
-                  padding: "10px 14px",
-                  borderRadius: "8px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  transition: "background 0.2s",
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  closeLightbox();
-                }}
+                type="button"
+                autoFocus
+                onClick={closeLightbox}
                 title="Закрити"
+                aria-label="Закрити перегляд фото"
               >
                 <FaTimes />
               </button>
             </div>
 
             {lightboxImages.length > 1 && (
-              <button className={styles.navBtnLeft} onClick={showPrevImage}>
+              <button type="button" className={styles.navBtnLeft} onClick={() => stepImage(-1)} aria-label="Попереднє фото">
                 <FaChevronLeft />
               </button>
             )}
 
+            <div className={styles.lightboxStage} onWheel={handleWheel}
+              onClick={event => { if (event.target === event.currentTarget) closeLightbox(); }}>
             <StorageImage
+              key={lightboxImages[currentImageIndex]}
               bucket={lightboxBucket}
               src={lightboxImages[currentImageIndex]}
-              alt="Fullscreen view"
+              alt={displayFileName(lightboxImages[currentImageIndex])}
               style={{
                 transform: `scale(${zoomScale}) translate(${imgPosition.x / zoomScale}px, ${imgPosition.y / zoomScale}px)`,
               }}
@@ -1168,19 +1040,20 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId }) => {
               onMouseLeave={handleMouseUp}
               onClick={(e) => e.stopPropagation()}
             />
+            </div>
 
             {lightboxImages.length > 1 && (
-              <button className={styles.navBtnRight} onClick={showNextImage}>
+              <button type="button" className={styles.navBtnRight} onClick={() => stepImage(1)} aria-label="Наступне фото">
                 <FaChevronRight />
               </button>
             )}
 
             {lightboxImages.length > 1 && (
-              <div className={styles.counter}>
+              <div className={styles.counter} role="status">
                 {currentImageIndex + 1} / {lightboxImages.length}
               </div>
             )}
-          </div>
+          </dialog>, document.body
         )}
 
         <div className={styles.header}>
