@@ -57,10 +57,11 @@ export function calendarDayPeople(people, projects) {
       (a.name || "").localeCompare(b.name || "", "uk"));
 }
 
-export function sharedDayWorkAssignee(works) {
-  const person = works[0]?.assignees[0];
-  if (works.length < 2 || !person) return null;
-  return works.every(work => work.assignees.length === 1 && work.assignees[0].id === person.id) ? person : null;
+export function calendarPrintPersonName(name) {
+  if (!name) return "Ім’я недоступне";
+  if (name !== name.toLocaleUpperCase("uk")) return name;
+  return name.toLocaleLowerCase("uk").replace(/(^|[\s’'-])(\p{L})/gu,
+    (_, separator, initial) => separator + initial.toLocaleUpperCase("uk"));
 }
 
 export function calendarWorkRows(event, day) {

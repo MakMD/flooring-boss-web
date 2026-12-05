@@ -7,7 +7,7 @@ import { needsMaterialPickup } from "../utils/servicePickup.js";
 import { readWithCustomWorkName } from "../utils/workDetails.js";
 import CalendarPreview from "../components/CalendarPreview.jsx";
 import CalendarDayRow from "../components/CalendarDayRow.jsx";
-import { calendarDayPeople, calendarDayProjects, calendarWorkSummary, calendarProjectStatus, calendarWorkRows, groupCalendarDayWorks, sharedDayWorkAssignee } from "../utils/calendarWork.js";
+import { calendarDayPeople, calendarDayProjects, calendarWorkSummary, calendarPrintPersonName, calendarProjectStatus, calendarWorkRows, groupCalendarDayWorks } from "../utils/calendarWork.js";
 import { uk } from "date-fns/locale";
 import { Link } from "react-router-dom";
 import DatePicker from "react-datepicker";
@@ -623,9 +623,11 @@ function DaySummaryPreview({ trigger, onCompactChange, onClose, onPrint, ...summ
     onCancel={event => { event.preventDefault(); onClose(); }}>
     <header className={styles.summaryPreviewControls}>
       <h2 id="calendar-print-preview-title">Попередній перегляд друку</h2>
-      <button type="button" onClick={onClose}>Закрити</button>
-      <label><input type="checkbox" checked={compact} onChange={event => onCompactChange(event.target.checked)} /> Компактно — 1 аркуш</label>
-      <button type="button" className={styles.printPreviewButton} onClick={onPrint}>{overflows ? "Друкувати з перенесенням" : "Друкувати"}</button>
+      <div className={styles.summaryPreviewActions}>
+        <label><input type="checkbox" checked={compact} onChange={event => onCompactChange(event.target.checked)} /> Компактно — 1 аркуш</label>
+        <button type="button" className={styles.printPreviewButton} onClick={onPrint}>{overflows ? "Друкувати з перенесенням" : "Друкувати"}</button>
+        <button type="button" className={styles.printPreviewClose} onClick={onClose} aria-label="Закрити">×</button>
+      </div>
       <p role="status">{overflows === null ? "Розраховуємо розмір аркуша…" : overflows
         ? compact ? "Повний список потребує щонайменше двох аркушів. Друк продовжиться на наступному аркуші."
           : "Список не вміщується на один аркуш. Увімкніть компактний режим або друкуйте з перенесенням."
@@ -652,63 +654,69 @@ const printWorkCount = count => `${count} ${{ one: "робота", few: "роб�
 function DaySummaryContent({ day, projects, people, category, filters, compact }) {
   const withWork = people.filter(person => person.workCount > 0);
   const withoutWork = people.filter(person => person.workCount === 0);
-  const counts = ukrainianCount.select(projects.length);
-  const locations = category === "Сервіси" ? { one: "сервіс", few: "сервіси", many: "сервісів" }
-    : { one: "адреса", few: "адреси", many: "адрес" };
-  const staff = ukrainianCount.select(people.length) === "one" ? "активний працівник" : "активних працівників";
+  const scheduled = projects.filter(project => project.dayWorks.length > 0);
+  const withoutJobs = projects.filter(project => project.dayWorks.length === 0);
   return <div className={`${styles.printSummaryContent} ${compact ? styles.printSummaryCompact : ""}`}>
-      <header>
-        <h1>Розклад на день · <time dateTime={day}>{format(calendarDate(day), "d MMMM yyyy", { locale: uk })}</time></h1>
-        <p>{projects.length} {locations[counts]} · {people.length} {staff}</p>
-        {filters.length > 0 && <p>{filters.join(" · ")}</p>}
-      </header>
       <div className={styles.printSummaryColumns}>
-        <section aria-label="Список робіт">
-          <h2>Роботи та адреси</h2>
-          {projects.length > 0 ? <ul className={styles.printProjects}>
-            {projects.map(project => {
-              const allUnassigned = project.dayWorks.length > 0 && project.dayWorks.every(work => !work.assignees.length);
-              const sharedAssignee = sharedDayWorkAssignee(project.dayWorks);
+        <section className={styles.printJobsSection} aria-label="Список робіт">
+          <h2 className={styles.printSummarySectionHeading}>
+            {category === "Сервіси" ? "Сервіси та роботи" : "Роботи та адреси"}
+          </h2>
+          {filters.length > 0 && <p className={styles.printFilters}>{filters.join(" · ")}</p>}
+          {scheduled.length > 0 ? <ul className={styles.printProjects}>
+            {scheduled.map(project => {
+              const allUnassigned = project.dayWorks.every(work => !work.assignees.length);
               return <li key={project.id}>
                 <div className={styles.printProjectHeading}>
-                  <strong>{project.address || "Адреса не вказана"}</strong>
-                  <div className={styles.printProjectMeta}>
-                    {project.work_order_number && <span>WO {project.work_order_number}</span>}
-                    {project.date && project.date !== day && <span>Ордер <time dateTime={project.date}>{project.date}</time></span>}
-                    {allUnassigned && <span>Без виконавця</span>}
-                    {!project.dayWorks.length && <span>Без робіт</span>}
-                  </div>
+                  <PrintProjectIdentity project={project} day={day} />
+                  {allUnassigned && <span className={styles.printUnassignedBadge}>Без виконавця</span>}
                 </div>
-                {sharedAssignee && <p className={styles.printProjectAssignee}>
-                  <strong>{sharedAssignee.name}</strong> · {printWorkCount(project.dayWorks.length)}
-                </p>}
-                {project.dayWorks.length > 0 && <ul className={styles.printProjectWorks}>
+                <ul className={styles.printProjectWorks}>
                   {project.dayWorks.map(work => <li key={work.id}>
-                    {work.name}
-                    {!allUnassigned && !sharedAssignee && <span className={styles.printWorkAssignee}>
-                      {" — "}{work.assignees.length ? work.worker : "Без виконавця"}
+                    <span>{work.name}</span>
+                    {!allUnassigned && <span className={styles.printWorkAssignee}>
+                      {work.assignees.length ? work.assignees.map(person => calendarPrintPersonName(person.name)).join(", ") : "Без виконавця"}
                     </span>}
                   </li>)}
-                </ul>}
+                </ul>
               </li>;
             })}
-          </ul> : <p>За поточними фільтрами робіт немає.</p>}
+          </ul> : <p className={styles.printEmptyJobs}>За поточними фільтрами робіт немає.</p>}
+          {withoutJobs.length > 0 && <section className={styles.printEmptyProjects}>
+            <h3>{category === "Сервіси" ? "Сервіси без робіт" : "Адреси без робіт"} ({withoutJobs.length})</h3>
+            <ul>{withoutJobs.map(project => <li key={project.id}><PrintProjectIdentity project={project} day={day} /></li>)}</ul>
+          </section>}
         </section>
-        <section aria-label="Список працівників">
-          <h2>Працівники</h2>
-          <h3>З роботами ({withWork.length})</h3>
-          {withWork.length > 0 && <ul className={styles.printPeopleAssigned}>
-            {withWork.map(person => <li key={person.id}>
-              <strong>{person.name || "Ім’я недоступне"}</strong><span>{printWorkCount(person.workCount)}</span>
-            </li>)}
-          </ul>}
-          <h3>Без робіт ({withoutWork.length})</h3>
-          {withoutWork.length > 0 && <ul className={styles.printPeopleUnassigned}>
-            {withoutWork.map(person => <li key={person.id}>{person.name || "Ім’я недоступне"}</li>)}
-          </ul>}
+        <section className={styles.printStaffSection} aria-label="Список працівників">
+          <h2 className={styles.printSummarySectionHeading}>Працівники</h2>
+          <section className={`${styles.printStaffGroup} ${styles.printStaffAssignedGroup}`}>
+            <h3>З роботами <span>{withWork.length}</span></h3>
+            {withWork.length > 0 && <ul className={styles.printPeopleAssigned}>
+              {withWork.map(person => <li key={person.id}>
+                <span>{calendarPrintPersonName(person.name)}</span><span>{printWorkCount(person.workCount)}</span>
+              </li>)}
+            </ul>}
+          </section>
+          <section className={styles.printStaffGroup}>
+            <h3>Без робіт <span>{withoutWork.length}</span></h3>
+            {withoutWork.length > 0 && <ul className={styles.printPeopleUnassigned}>
+              {withoutWork.map(person => <li key={person.id}>{calendarPrintPersonName(person.name)}</li>)}
+            </ul>}
+          </section>
         </section>
       </div>
+      <footer className={styles.printSummaryDate}><time dateTime={day}>{format(calendarDate(day), "d MMMM yyyy", { locale: uk })}</time></footer>
     </div>;
+}
+
+function PrintProjectIdentity({ project, day }) {
+  return <>
+    <strong>{project.address || "Адреса не вказана"}</strong>
+    <div className={styles.printProjectMeta}>
+      {project.work_order_number && <span>WO {project.work_order_number}</span>}
+      {project.date && project.date !== day && <span>Ордер <time dateTime={project.date}>{project.date}</time></span>}
+    </div>
+  </>;
 }
 
 function DayDispatchPrint({ mode, day, projects, groups, category, filters }) {

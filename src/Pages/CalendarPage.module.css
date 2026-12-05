@@ -662,21 +662,37 @@
   max-height: calc(100dvh - 24px);
   padding: 0;
   border: 1px solid var(--color-border);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--color-surface);
   color: var(--color-text-primary);
+  box-shadow: 0 20px 56px #10192735;
 }
 .summaryPreview::backdrop { background: #0008; }
 .summaryPreviewControls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 16px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid var(--color-border);
 }
 .summaryPreviewControls h2, .summaryPreviewControls p { margin: 0; }
-.summaryPreviewControls h2 { font-size: 1rem; }
-.summaryPreviewControls p { grid-column: 1 / -1; font-size: .875rem; color: var(--color-text-secondary); }
+.summaryPreviewControls h2 { font-size: 1.05rem; }
+.summaryPreviewControls p { width: 100%; font-size: .85rem; color: var(--color-text-secondary); }
+.summaryPreviewActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.summaryPreviewActions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  font-size: .85rem;
+  cursor: pointer;
+}
+.summaryPreviewActions input { accent-color: var(--color-primary); }
 .summaryPreviewControls button {
   min-height: 40px;
   padding: 6px 10px;
@@ -687,8 +703,9 @@
   font: inherit;
   cursor: pointer;
 }
-.summaryPreviewControls .printPreviewButton { background: #f1dfb8; color: #292116; }
-.summaryPreviewScroll { overflow: auto; padding: 8px; background: var(--color-background); }
+.summaryPreviewControls .printPreviewButton { background: #f1dfb8; color: #292116; font-weight: 600; }
+.summaryPreviewControls .printPreviewClose { min-width: 40px; font-size: 1.2rem; line-height: 1; }
+.summaryPreviewScroll { overflow: auto; padding: 12px; background: var(--color-background); }
 .summaryPreviewPage {
   position: relative;
   box-sizing: content-box;
@@ -697,6 +714,7 @@
   margin-inline: auto;
   padding: 10mm;
   background: #fff;
+  box-shadow: 0 2px 12px #18293725;
 }
 .summaryPageArea {
   position: absolute;
@@ -707,53 +725,123 @@
   pointer-events: none;
 }
 .printSummaryContent {
-  --summary-entry-padding: .85mm;
-  --summary-work-gap: .25mm;
-  font: 10pt/1.16 Arial, sans-serif;
-  color: #111;
+  --summary-line: #cbd2da;
+  --summary-tint: #edf2f6;
+  --summary-entry-padding: 1.2mm;
+  --summary-work-gap: .45mm;
+  font: 10pt/1.18 Arial, sans-serif;
+  color: #202e3d;
+  print-color-adjust: exact;
 }
-.printSummaryCompact { --summary-entry-padding: .65mm; --summary-work-gap: .25mm; line-height: 1.14; }
-.printSummaryContent header { break-after: avoid; border-bottom: 1px solid #999; padding-bottom: 1.7mm; }
-.printSummaryContent h1 { margin: 0 0 1mm; font-size: 16pt; }
-.printSummaryContent h2 { margin: 0 0 1mm; font-size: 12pt; break-after: avoid; }
-.printSummaryContent h3 { margin: 2mm 0 1mm; padding-bottom: .65mm; border-bottom: 1px solid #ddd; font-size: 10.5pt; break-after: avoid; }
+.printSummaryCompact { --summary-entry-padding: .8mm; --summary-work-gap: .25mm; line-height: 1.14; }
+.printSummaryContent h3 { margin: 2mm 0 1mm; font-size: 10pt; break-after: avoid; }
 .printSummaryContent p { margin: 0 0 .8mm; }
-.printSummaryColumns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 4mm; margin-top: 2mm; }
-.printSummaryColumns > section + section { border-inline-start: 1px solid #ccc; padding-inline-start: 3.5mm; }
+.printSummaryColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 2.05fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 4mm;
+}
+.printSummarySectionHeading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1mm 3mm;
+  margin: 0;
+  padding: 1.25mm 2mm;
+  background: var(--summary-tint);
+  border-block: 1px solid var(--summary-line);
+  font-size: 11pt;
+  break-after: avoid;
+}
+.printSummaryDate { margin-top: 2mm; color: #4d5b6a; font-size: 9pt; }
+.printSummaryContent .printFilters { margin: 1.4mm 0 0; color: #4d5b6a; font-size: 9pt; }
 .printSummaryContent ul { list-style: none; margin: 0; padding: 0; }
+.printProjects { display: grid; gap: 1.4mm; }
+.printSummaryContent ul.printProjects { margin-top: 1.4mm; }
 .printProjects > li {
-  padding-block: var(--summary-entry-padding);
-  border-top: 1px solid #ccc;
+  padding: 0 0 var(--summary-entry-padding);
+  border: 1px solid var(--summary-line);
+  border-radius: 1mm;
   break-inside: avoid;
   overflow-wrap: anywhere;
 }
-.printProjectHeading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .6mm 3mm; }
+.printProjectHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .5mm 2mm;
+  padding: var(--summary-entry-padding) 2mm;
+  background: #f5f7f9;
+  border-bottom: 1px solid var(--summary-line);
+}
 .printProjectMeta { display: flex; flex-wrap: wrap; gap: .3mm 2mm; color: #444; font-size: 8.5pt; }
 .printProjectMeta time { white-space: nowrap; }
-.printSummaryContent .printProjectAssignee {
-  margin: .7mm 0 0;
-  padding-inline-start: 1.8mm;
-  border-inline-start: 2px solid #667788;
-  color: #222;
-}
-.printSummaryContent ul.printProjectWorks { margin-top: calc(var(--summary-work-gap) + .3mm); }
+.printUnassignedBadge { margin-inline-start: auto; color: #69451d; font-size: 8.5pt; }
+.printSummaryContent ul.printProjectWorks { margin: var(--summary-work-gap) 2mm 0; }
+.printProjectHeading + .printProjectWorks { padding-top: var(--summary-work-gap); }
 .printProjectWorks {
   display: grid;
   gap: var(--summary-work-gap) 3mm;
 }
-.printProjectWorks:has(> li:nth-child(4)), .printSummaryCompact .printProjectWorks {
+.printProjectWorks:not(:has(.printWorkAssignee)):has(> li:nth-child(4)),
+.printSummaryCompact .printProjectWorks:not(:has(.printWorkAssignee)) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .printProjectWorks > li {
   position: relative;
   padding-inline-start: 3mm;
 }
+.printProjectWorks > li:has(.printWorkAssignee) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 36%);
+  align-items: baseline;
+  column-gap: 3mm;
+}
 .printProjectWorks > li::before { content: "•"; position: absolute; inset-inline-start: 0; color: #666; }
-.printWorkAssignee { color: #333; font-weight: 600; }
-.printPeopleAssigned li { display: flex; justify-content: space-between; gap: 2mm; padding-block: var(--summary-work-gap); }
-.printPeopleAssigned li > span { flex: none; color: #333; font-variant-numeric: tabular-nums; }
-.printPeopleUnassigned { columns: 2; column-gap: 3mm; }
-.printPeopleUnassigned li { padding-block: var(--summary-work-gap); }
+.printWorkAssignee { color: #425366; }
+.printSummaryContent .printEmptyJobs { margin-top: 1.5mm; }
+.printEmptyProjects { margin-top: 2mm; }
+.printEmptyProjects h3 { margin-bottom: 0; padding-bottom: 1mm; border-bottom: 1px solid var(--summary-line); }
+.printEmptyProjects ul { columns: 2; column-gap: 3mm; }
+.printEmptyProjects li {
+  break-inside: avoid;
+  padding: 1mm 0;
+  overflow-wrap: anywhere;
+}
+.printEmptyProjects li > strong { font-size: 9.5pt; font-weight: 600; }
+.printStaffGroup { margin-top: 1.5mm; border: 1px solid var(--summary-line); border-radius: 1mm; }
+.printStaffGroup h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2mm;
+  margin: 0;
+  padding: 1.3mm 2mm;
+  background: #f3f5f7;
+}
+.printStaffAssignedGroup h3 { background: #e4edf5; }
+.printStaffGroup h3 > span {
+  min-width: 6mm;
+  padding: .3mm 1mm;
+  border: 1px solid var(--summary-line);
+  border-radius: 1mm;
+  background: #fff;
+  text-align: center;
+  font-size: 9pt;
+}
+.printPeopleAssigned li {
+  display: flex;
+  justify-content: space-between;
+  gap: 2mm;
+  padding: 1mm 2mm;
+  border-top: 1px solid #e2e6ec;
+}
+.printPeopleAssigned li > span:last-child { flex: none; color: #333; font-size: 9pt; font-variant-numeric: tabular-nums; }
+.printPeopleUnassigned { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.printPeopleUnassigned li { padding: .65mm 1.6mm; border-top: 1px solid #e2e6ec; font-size: 9.5pt; }
+.printPeopleUnassigned li:nth-child(even) { border-inline-start: 1px solid #e2e6ec; }
 .printPeopleAssigned li, .printPeopleUnassigned li { break-inside: avoid; overflow-wrap: anywhere; }
 
 .previewScheduleLink {
