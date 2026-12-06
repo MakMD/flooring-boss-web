@@ -1,6 +1,8 @@
 
 [functions.send-whatsapp-notification]
 enabled = true
+# Keep the gateway check while legacy user JWTs are still in use.
+# The handler also validates the session and administrator role.
 verify_jwt = true
 import_map = "./functions/send-whatsapp-notification/deno.json"
 # Uncomment to specify a custom file path to the entrypoint.

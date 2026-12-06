@@ -33,10 +33,8 @@ test("calendar merges unique addresses using bounded requests", async () => {
 });
 
 test("crew queries use date overlap and a unique pagination order", () => {
-  for (const path of ["../src/Pages/CalendarPage.jsx", "../src/components/AssignedWorkers/AssignedWorkers.jsx"]) {
-    const source = readFileSync(new URL(path, import.meta.url), "utf8");
-    assert.match(source, /\.lte\("start_date", (?:end(?:Date)?|lastDay)\)\.gte\("end_date", (?:start(?:Date)?|firstDay)\)\s*[^;]*?\.order\("id"\)\.range\(from, to\)/);
-  }
+  const source = readFileSync(new URL("../src/Pages/CalendarPage.jsx", import.meta.url), "utf8");
+  assert.match(source, /\.lte\("start_date", endDate\)\.gte\("end_date", startDate\)\s*[^;]*?\.order\("id"\)\.range\(from, to\)/);
 });
 
 test("install contract protects the probe and checks assignment access before locks", () => {

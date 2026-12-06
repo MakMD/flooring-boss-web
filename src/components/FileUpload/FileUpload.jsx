@@ -1,6 +1,6 @@
 // src/components/FileUpload/FileUpload.jsx
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { supabase } from "../../supabaseClient";
 import styles from "./FileUpload.module.css";
 import { FaUpload } from "react-icons/fa";

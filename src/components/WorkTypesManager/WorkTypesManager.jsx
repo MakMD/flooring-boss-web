@@ -129,7 +129,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
     onSaved?.();
   };
   const [people, setPeople] = useState([]);
-  const { workTypeTemplates, loading: listsLoading } = useAdminLists();
+  const { workTypeTemplates, loading: listsLoading } = useAdminLists("workTypeTemplates");
   const customNamesAvailable = Object.hasOwn(addressData ?? {}, "planned_sqft");
   const [loading, setLoading] = useState(true);
 

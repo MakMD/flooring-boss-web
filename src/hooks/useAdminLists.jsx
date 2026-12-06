@@ -1,53 +1,59 @@
-import { withWorkTypeArchive } from "../utils/workTypeArchive.js";
-import { useState, useEffect, useCallback } from "react";
-import { supabase } from "../supabaseClient";
+import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
+import { supabase } from "../supabaseClient";
+import { withWorkTypeArchive } from "../utils/workTypeArchive.js";
 
-export const useAdminLists = () => {
-  const [builders, setBuilders] = useState([]);
-  const [stores, setStores] = useState([]);
-  const [workTypeTemplates, setWorkTypeTemplates] = useState([]);
-  const [materials, setMaterials] = useState([]);
-  const [products, setProducts] = useState([]); // Додано стейт
-  const [loading, setLoading] = useState(true);
+const emptyLists = {
+  builders: [],
+  stores: [],
+  workTypeTemplates: [],
+  materials: [],
+  products: [],
+};
 
-  const fetchLists = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [buildersRes, storesRes, workTypesRes, materialsRes, productsRes] =
-        await Promise.all([
-          supabase.from("builders").select("id, name").order("name"),
-          supabase.from("stores").select("id, name").order("name"),
-          withWorkTypeArchive(supabase, (supported) => {
-            const query = supabase.from("work_type_templates").select("id, name");
-            return (supported ? query.eq("is_archived", false) : query).order("name");
-          }),
-          supabase.from("materials").select("id, name").order("name"),
-          supabase.from("products").select("id, name").order("name"), // Додано запит
-        ]);
+function readList(name) {
+  if (name === "workTypeTemplates") {
+    return withWorkTypeArchive(supabase, (supported) => {
+      const query = supabase.from("work_type_templates").select("id, name");
+      return (supported ? query.eq("is_archived", false) : query).order("name");
+    });
+  }
+  return supabase.from(name).select("id, name").order("name");
+}
 
-      if (buildersRes.error) throw buildersRes.error;
-      if (storesRes.error) throw storesRes.error;
-      if (workTypesRes.error) throw workTypesRes.error;
-      if (materialsRes.error) throw materialsRes.error;
-      if (productsRes.error) throw productsRes.error; // Перевірка помилок
-
-      setBuilders(buildersRes.data);
-      setStores(storesRes.data);
-      setWorkTypeTemplates(workTypesRes.data);
-      setMaterials(materialsRes.data);
-      setProducts(productsRes.data); // Збереження результатів
-    } catch (error) {
-      toast.error("Could not load reference lists.");
-      console.error(error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+export function useAdminLists(...names) {
+  const requestKey = names.join(",");
+  const [result, setResult] = useState(null);
 
   useEffect(() => {
-    fetchLists();
-  }, [fetchLists]);
+    let active = true;
+    async function load() {
+      const requested = requestKey ? requestKey.split(",") : [];
+      const results = await Promise.allSettled(requested.map(async (name) => {
+        const { data, error } = await readList(name);
+        if (error) throw error;
+        return [name, data ?? []];
+      }));
+      if (!active) return;
+      const lists = {};
+      let failed = false;
+      for (const entry of results) {
+        if (entry.status === "fulfilled") {
+          const [name, rows] = entry.value;
+          lists[name] = rows;
+        } else {
+          failed = true;
+          console.error(entry.reason);
+        }
+      }
+      if (failed) toast.error("Could not load reference lists.");
+      setResult({ requestKey, lists });
+    }
 
-  return { builders, stores, workTypeTemplates, materials, products, loading }; // Додано products у return
-};
+    load();
+    return () => { active = false; };
+  }, [requestKey]);
+
+  const ready = result?.requestKey === requestKey;
+  return { ...emptyLists, ...(ready ? result.lists : {}), loading: !ready };
+}

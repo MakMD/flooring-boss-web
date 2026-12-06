@@ -104,7 +104,7 @@ const AddressListPage = () => {
 
   const [projectTab, setProjectTab] = useState(savedView.projectTab || "Address");
 
-  const { builders, stores, products } = useAdminLists();
+  const { builders, stores, products } = useAdminLists("builders", "stores", "products");
   const navigate = useNavigate();
   const location = useLocation();
 

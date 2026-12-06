@@ -1,5 +1,4 @@
 // src/components/SkeletonLoader/SkeletonLoader.jsx
-import React from "react";
 import styles from "./SkeletonLoader.module.css";
 
 const SkeletonCard = () => (

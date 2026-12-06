@@ -1,6 +1,5 @@
 // src/components/PersonStats/PersonStats.jsx
 
-import React from "react";
 import { FaCheckCircle, FaExclamationCircle } from "react-icons/fa";
 import styles from "./PersonStats.module.css";
 

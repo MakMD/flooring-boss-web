@@ -1,5 +1,4 @@
 // src/components/ThemeToggleButton/ThemeToggleButton.jsx
-import React from "react";
 import { FaSun, FaMoon } from "react-icons/fa";
 import styles from "./ThemeToggleButton.module.css";
 

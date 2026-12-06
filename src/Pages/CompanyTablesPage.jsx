@@ -1,12 +1,11 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { supabase } from "../supabaseClient";
 import styles from "./CompanyTablesPage.module.css";
-import commonStyles from "../styles/common.module.css";
 import toast from "react-hot-toast";
 import SkeletonLoader from "../components/SkeletonLoader/SkeletonLoader";
 import EmptyState from "../components/EmptyState/EmptyState";
-import { FaPlus, FaTrash, FaEdit, FaCheck, FaUsersSlash } from "react-icons/fa";
+import { FaPlus, FaEdit, FaCheck, FaUsersSlash } from "react-icons/fa";
 
 const CompanyTablesPage = () => {
   const { companyId } = useParams();
@@ -20,13 +19,13 @@ const CompanyTablesPage = () => {
   const [loading, setLoading] = useState(true);
   const [showInactive, setShowInactive] = useState(false);
 
-  const fetchCompanyData = async () => {
+  const fetchCompanyData = useCallback(async () => {
     if (!companyId) return;
     setLoading(true);
 
     try {
       const desiredStatus = showInactive ? "inactive" : "active";
-      let tablesQuery = supabase
+      const tablesQuery = supabase
         .from("invoice_tables")
         .select(`id, name, status, invoices(count)`)
         .eq("company_id", companyId)
@@ -59,11 +58,11 @@ const CompanyTablesPage = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [companyId, showInactive]);
 
   useEffect(() => {
     fetchCompanyData();
-  }, [companyId, showInactive]);
+  }, [fetchCompanyData]);
 
   const handleAddTable = async () => {
     if (newTableName.trim() === "") {

@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Routes, Route, Link } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import CalendarPage from '../../src/Pages/CalendarPage';
-import AssignedWorkers from '../../src/components/AssignedWorkers/AssignedWorkers';
 import { failCalendar } from './supabaseMock.js';
 import '../../index.css';
 export default function Preview() {
@@ -14,7 +13,7 @@ export default function Preview() {
       <button onClick={() => { document.documentElement.dataset.theme = dark ? 'light' : 'dark'; setDark(!dark); }}>Toggle test theme</button>{' '}
       <button onClick={() => { failCalendar(!failed); setFailed(!failed); }}>{failed ? 'Restore mock reads' : 'Fail mock reads'}</button>
     </header>
-    <main><Routes><Route path="/calendar" element={<AssignedWorkers pathname="/calendar"><CalendarPage /></AssignedWorkers>} />
+    <main><Routes><Route path="/calendar" element={<CalendarPage />} />
       <Route path="/address/:id" element={<><h1>Synthetic project destination</h1><Link to="/calendar">Back to calendar</Link></>} /></Routes></main><Toaster />
   </div></MemoryRouter>;
 }

@@ -1,8 +1,7 @@
 import { mergeCalendarProjects, readCalendarPages } from "../utils/calendarPagination.js";
 import { createPortal, flushSync } from "react-dom";
 // src/Pages/CalendarPage.jsx
-import { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef, useContext } from "react";
-import { AssignedWorkersContext } from "../components/AssignedWorkers/AssignedWorkersContext";
+import { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { needsMaterialPickup } from "../utils/servicePickup.js";
 import { readWithCustomWorkName } from "../utils/workDetails.js";
 import CalendarPreview from "../components/CalendarPreview.jsx";
@@ -50,9 +49,6 @@ const STORAGE_KEY = "calendar_state";
 const EXPIRATION_TIME = 3 * 60 * 1000;
 
 const CalendarPage = () => {
-  const assignments = useContext(AssignedWorkersContext);
-  const assignedWorkersButton = assignments?.button;
-  const setAssignmentPeriod = assignments?.setPeriod;
   const [selectedDate, setSelectedDate] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -341,9 +337,6 @@ const CalendarPage = () => {
   );
 
 
-  useEffect(() => {
-    setAssignmentPeriod?.(dayView ? null : { start: datesToRender[0], end: datesToRender.at(-1) });
-  }, [datesToRender, dayView, setAssignmentPeriod]);
   const inlineAddress = viewMode === "day" && openAddress?.day === dateKey
     ? allEvents.find(event => event.id === openAddress.id && event.project_type === projectTab)
     : null;
@@ -428,7 +421,6 @@ const CalendarPage = () => {
       <label id="calendar-search" className={`${styles.searchContainer} ${searchOpen ? styles.searchOpen : ""}`}><FaSearch /><input ref={searchInput} onKeyDown={(event) => { if (event.key === "Escape") { setSearchOpen(false); searchToggle.current?.focus(); } }} aria-label="Пошук за адресою, WO, роботою або виконавцем" placeholder="Адреса, WO, робота, виконавець…" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} /></label>
       <button type="button" className={styles.expandButton} aria-pressed={onlyUnassigned} onClick={() => setOnlyUnassigned(value => !value)}>Лише непризначені</button>
       <button type="button" className={`${styles.expandButton} ${styles.filterToggle}`} aria-expanded={filtersOpen} aria-controls="calendar-filters" onClick={() => { setFiltersOpen(value => !value); setSearchOpen(false); }}>Фільтри ({activeFilters})</button>
-      {!dayView && <div className={styles.workersControl}>{assignedWorkersButton}</div>}
       <div id="calendar-filters" className={`${styles.extraFilters} ${filtersOpen ? styles.filtersOpen : ""}`}>
       <select aria-label="Builder filter" value={selectedBuilder} onChange={(event) => setSelectedBuilder(event.target.value)}>{uniqueBuilders.map((name) => <option key={name} value={name}>{name === "All" ? "All Builders" : name}</option>)}</select>
       <select aria-label="Store filter" value={selectedStore} onChange={(event) => setSelectedStore(event.target.value)}>{uniqueStores.map((name) => <option key={name} value={name}>{name === "All" ? "All Stores" : name}</option>)}</select>

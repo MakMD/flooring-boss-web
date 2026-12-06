@@ -5,7 +5,6 @@ import {
   FaTrash,
   FaEdit,
   FaPlus,
-  FaCheck,
   FaTimes,
   FaBuilding,
   FaCamera,
@@ -288,8 +287,8 @@ const BuildersListPage = () => {
                       marginBottom: "8px",
                     }}
                   >
-                    Цей текст автоматично з'являтиметься в мобільному кабінеті
-                    працівника для всіх об'єктів цього білдера.
+                    Цей текст автоматично з’являтиметься в мобільному кабінеті
+                    працівника для всіх об’єктів цього білдера.
                   </p>
                   <textarea
                     value={formData.instructions}

@@ -1,4 +1,3 @@
-import React from "react";
 import styles from "./DashboardPage.module.css";
 import ReminderPanel from "../components/ReminderPanel/ReminderPanel";
 import StatsCard from "../components/StatsCard/StatsCard";

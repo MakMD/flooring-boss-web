@@ -1,5 +1,4 @@
 // src/components/Modal/Modal.jsx
-import React from "react";
 import styles from "./Modal.module.css";
 import { FaTimes } from "react-icons/fa";
 

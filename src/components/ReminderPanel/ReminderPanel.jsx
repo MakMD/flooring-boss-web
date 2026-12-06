@@ -1,6 +1,6 @@
 // makmd/floor/floor-ec2a015c38c9b806424861b2badc2086be27f9c6/src/components/ReminderPanel/ReminderPanel.jsx
 
-import React, { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../supabaseClient";
 import styles from "./ReminderPanel.module.css";

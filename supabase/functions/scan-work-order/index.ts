@@ -2,8 +2,9 @@
  * Work Order OCR v4 — Supabase Edge Function, Deno 2, zero dependencies.
  * Replace supabase/functions/<your-function>/index.ts with this file.
  *
- * Required secrets: OPENAI_API_KEY, SUPABASE_URL, SUPABASE_ANON_KEY
- * (or SUPABASE_PUBLISHABLE_KEY). Requests require a Supabase user access token.
+ * Required: OPENAI_API_KEY, SUPABASE_URL and a publishable API key.
+ * SUPABASE_ANON_KEY is a fallback for legacy deployments. Requests require
+ * a Supabase user access token.
  * Optional: OCR_ALLOWED_USER_ID (restrict to your account), OCR_ALLOWED_ORIGINS
  * (comma-separated exact origins; absent = *), OCR_VERIFY_UNCERTAIN=false.
  * Model intentionally pinned: gpt-4o-2024-08-06.
@@ -44,6 +45,8 @@
  * Docs: https://developers.openai.com/api/docs/guides/structured-outputs
  *       https://developers.openai.com/api/docs/guides/images-vision
  */
+
+import { publicApiKey } from "../_shared/apiKeys.ts";
 
 export type Unit =
   | "SF"
@@ -1535,10 +1538,7 @@ export async function prepareImages(body: unknown): Promise<ImageInput[]> {
 function getConfig(): Config {
   const openaiKey = Deno.env.get("OPENAI_API_KEY") ?? "";
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  const supabaseKey =
-    Deno.env.get("SUPABASE_ANON_KEY") ||
-    Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ||
-    "";
+  const supabaseKey = publicApiKey((name) => Deno.env.get(name));
   if (!openaiKey || !supabaseUrl || !supabaseKey) {
     fail(
       500,

@@ -1,5 +1,4 @@
 // src/components/EmptyState/EmptyState.jsx
-import React from "react";
 import styles from "./EmptyState.module.css";
 
 const EmptyState = ({ message, children }) => {

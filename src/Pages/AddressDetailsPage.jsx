@@ -96,7 +96,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
 
-  const { builders, stores, loading: listsLoading } = useAdminLists();
+  const { builders, stores, loading: listsLoading } = useAdminLists("builders", "stores");
 
   const BUCKET_NAME = "material-photos";
 

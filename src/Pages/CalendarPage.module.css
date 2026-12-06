@@ -1,4 +1,4 @@
-/* Shell changes apply only while Calendar is mounted; AssignedWorkers is intact. */
+/* Shell changes apply only while Calendar is mounted. */
 :global(div):has(> :global(main) .calendarContainer) { max-width: none; }
 :global(div):has(> :global(main) .calendarContainer) > :global(header) { margin-inline: 0; margin-bottom: 4px; padding-inline: clamp(12px, 2vw, 32px); }
 :global(main) > :global(div):has(.calendarContainer) { padding-top: 0; }
@@ -258,9 +258,6 @@
 .navbar .navGroup { flex-shrink: 0; }
 .navbar .searchToggle { flex-basis: auto; width: auto; min-width: 92px; gap: 7px; border: 1px solid #8c784c; font-weight: 600; padding-inline: 10px; }
 .searchActive { color: #9b6900; }
-.workersControl { order: 4; }
-.workersControl > button { min-height: 40px; padding: 7px 10px; font-size: 13px; }
-.workersControl > button > span:last-child { padding: 2px 6px; }
 .navbar .viewControls { flex-wrap: nowrap; }
 .card { position: relative; padding: 0; }
 .cardLink { color: inherit; text-decoration: none; display: flex; flex: 1; flex-direction: column; gap: 3px; padding: 9px 11px; min-width: 0; border-radius: inherit; }
@@ -311,9 +308,6 @@
  .navbar .filterBar { grid-template-columns: auto auto minmax(0, 1fr); gap: 5px; }
  .navbar .searchToggle { grid-column: 1; min-width: 0; padding-inline: 8px; }
  .navbar .filterToggle { grid-column: 2; padding-inline: 6px; }
- .workersControl { grid-row: 1; grid-column: 3; justify-self: end; }
- .workersControl > button { gap: 4px; padding-inline: 6px; font-size: 12px; min-height: 44px; flex-wrap: nowrap; }
- .workersControl svg { display: none; }
  .navbar .projectTabs { grid-row: 2; grid-column: 1 / -1; }
  .navbar .mobileFiltersOpen > .expandButton:not(.filterToggle) { grid-row: 3; }
  .navbar .extraFilters.filtersOpen { grid-row: 4; max-height: 35dvh; }

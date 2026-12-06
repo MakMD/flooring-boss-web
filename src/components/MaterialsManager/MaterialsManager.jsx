@@ -15,7 +15,7 @@ const MaterialsManager = ({ addressId }) => {
   });
   const [loading, setLoading] = useState(true);
   const { materials: allMaterials, loading: materialsLoading } =
-    useAdminLists();
+    useAdminLists("materials");
 
   const fetchAttachedMaterials = useCallback(async () => {
     setLoading(true);

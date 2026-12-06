@@ -3,8 +3,6 @@ import { useParams, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { supabase } from "../supabaseClient";
 import AutocompleteInput from "../components/AutocompleteInput/AutocompleteInput";
-import AddressHistory from "../components/AddressHistory/AddressHistory";
-import PersonDetailsModal from "../components/PersonDetailsModal/PersonDetailsModal";
 import styles from "./PersonTableDetailsPage.module.css";
 import commonStyles from "../styles/common.module.css";
 import {
@@ -27,7 +25,6 @@ const PersonTableDetailsPage = () => {
   const [person, setPerson] = useState(null);
   const [tableInfo, setTableInfo] = useState(null);
   const [invoices, setInvoices] = useState([]);
-  const [allPeople, setAllPeople] = useState([]);
 
   const [newInvoice, setNewInvoice] = useState({
     address: "",
@@ -36,9 +33,6 @@ const PersonTableDetailsPage = () => {
   });
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
-
-  const [selectedPersonForModal, setSelectedPersonForModal] = useState(null);
-  const [modalFilterAddress, setModalFilterAddress] = useState("");
 
   const fetchInvoices = useCallback(async () => {
     if (!tableId) return;
@@ -61,7 +55,7 @@ const PersonTableDetailsPage = () => {
   useEffect(() => {
     const fetchPageData = async () => {
       setLoading(true);
-      const [personResult, tableResult, allPeopleResult] = await Promise.all([
+      const [personResult, tableResult] = await Promise.all([
         supabase
           .from("people")
           .select("id, name, has_gst, has_wcb, has_holdback")
@@ -72,9 +66,6 @@ const PersonTableDetailsPage = () => {
           .select("id, name")
           .eq("id", tableId)
           .single(),
-        supabase
-          .from("people")
-          .select("id, name, invoice_tables(invoices(address, date))"),
       ]);
 
       if (personResult.error || tableResult.error) {
@@ -85,7 +76,6 @@ const PersonTableDetailsPage = () => {
 
       setPerson(personResult.data);
       setTableInfo(tableResult.data);
-      setAllPeople(allPeopleResult.data || []);
 
       await fetchInvoices();
       setLoading(false);
@@ -186,16 +176,6 @@ const PersonTableDetailsPage = () => {
   const handleNewInvoiceChange = (e) => {
     const { name, value } = e.target;
     setNewInvoice((prev) => ({ ...prev, [name]: value }));
-  };
-
-  const handleHistoryPersonClick = (clickedPerson) => {
-    setSelectedPersonForModal(clickedPerson);
-    setModalFilterAddress(newInvoice.address);
-  };
-
-  const closeModal = () => {
-    setSelectedPersonForModal(null);
-    setModalFilterAddress("");
   };
 
   // --- ЛОГІКА ГЕНЕРАЦІЇ PDF (ОПТИМІЗОВАНО ДЛЯ ДОВГИХ ТЕКСТІВ) ---
@@ -531,29 +511,9 @@ const PersonTableDetailsPage = () => {
             </div>
           </div>
 
-          <div className={styles.gridColumn}>
-            <div className={styles.detailCard}>
-              <h3>Address History</h3>
-              <div className={styles.cardContentWrapper}>
-                <AddressHistory
-                  allPeople={allPeople}
-                  currentAddress={newInvoice.address}
-                  currentPersonId={person.id}
-                  onPersonClick={handleHistoryPersonClick}
-                />
-              </div>
-            </div>
-          </div>
         </div>
       </div>
 
-      {selectedPersonForModal && (
-        <PersonDetailsModal
-          person={selectedPersonForModal}
-          filterAddress={modalFilterAddress}
-          onClose={closeModal}
-        />
-      )}
     </div>
   );
 };

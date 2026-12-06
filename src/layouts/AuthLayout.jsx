@@ -1,14 +1,12 @@
 // src/layouts/AuthLayout.jsx
-import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { Navigate, Outlet } from "react-router-dom";
 import { Suspense } from "react";
 import { useAuth } from "../contexts/AuthContext";
-import AssignedWorkers from "../components/AssignedWorkers/AssignedWorkers";
 import styles from "./AuthLayout.module.css";
 import Header from "../components/Header/Header";
 
 const AuthLayout = () => {
-  const { user, role, loading } = useAuth();
-  const { pathname } = useLocation();
+  const { user, loading } = useAuth();
 
   // Якщо контекст ще вантажиться, чекаємо
   if (loading) {
@@ -31,24 +29,13 @@ const AuthLayout = () => {
     return <Navigate to="/login" replace />;
   }
 
-  const page = (
-    <Suspense fallback={<div className={styles.loading}>Завантаження сторінки...</div>}>
-      <Outlet />
-    </Suspense>
-  );
-
   return (
     <div className={styles.appContainer}>
       <Header />
       <main className={styles.mainContent}>
-        {role === "admin" ? (
-          <AssignedWorkers
-            key={user.id}
-            pathname={pathname}
-          >
-            {page}
-          </AssignedWorkers>
-        ) : page}
+        <Suspense fallback={<div className={styles.loading}>Завантаження сторінки...</div>}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   );

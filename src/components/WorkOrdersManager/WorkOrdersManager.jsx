@@ -14,7 +14,7 @@ const WorkOrdersManager = ({ addressId }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
-  const { products } = useAdminLists();
+  const { products } = useAdminLists("products");
   const { people } = usePeople();
 
   const initialFormState = {
