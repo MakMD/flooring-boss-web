@@ -33,7 +33,8 @@ import { AddressWorkerDailyReports } from "../components/WorkerDailyReport";
 import { formatSquareFeet, plannedSquareFeet, readWithCustomWorkName, workDisplayName } from "../utils/workDetails.js";
 import { resolveStorageUrl } from "../utils/storageUrl";
 import MaterialsManager from "../components/MaterialsManager/MaterialsManager";
-import { fileName as displayFileName, isImageFile } from "../utils/filePresentation.js";
+import { fileName as displayFileName, floorPlanObjectName, isFloorPlanFile, isImageFile } from "../utils/filePresentation.js";
+import { storageReference } from "../utils/storageReference.js";
 
 const isImage = isImageFile;
 
@@ -113,6 +114,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
   const { builders, stores, loading: listsLoading } = useAdminLists("builders", "stores");
 
   const BUCKET_NAME = "material-photos";
+  const fileChanges = useRef(Promise.resolve());
 
   const fetchData = useCallback(async () => {
     if (!addressId) return;
@@ -347,31 +349,40 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
     }
   };
 
+  const changeAddressFiles = (change) => {
+    // Both attachment panels write the same list.
+    const pending = fileChanges.current.then(async () => {
+      const { data, error } = await supabase.from("addresses").select("files").eq("id", addressId).single();
+      if (error || !data) throw new Error("Не вдалося оновити список вкладень.");
+      const files = await change(data.files ?? []);
+      if (files && !await updateAddress({ files })) throw new Error("Не вдалося зберегти зміни до вкладень.");
+      return Boolean(files);
+    });
+    fileChanges.current = pending.catch(() => {});
+    return pending;
+  };
+
   const handleFileUploaded = async (filePath) => {
-    const updatedFiles = [...(addressData.files || []), filePath];
-    const updated = await updateAddress({ files: updatedFiles });
-    if (updated) toast.success("File uploaded successfully!");
+    await changeAddressFiles(files => files.includes(filePath) ? null : [...files, filePath]);
+    toast.success(isFloorPlanFile(filePath) ? "План будинку додано." : "File uploaded successfully!");
   };
 
   const handleFileDelete = async (fileIdentifier) => {
-    if (!window.confirm("Are you sure you want to delete this file?")) return;
-    let path = fileIdentifier;
+    if (!window.confirm("Видалити цей файл?")) return;
     try {
-      const url = new URL(fileIdentifier);
-      path = url.pathname.substring(
-        url.pathname.indexOf(BUCKET_NAME) + BUCKET_NAME.length + 1,
-      );
-    } catch { /* A raw storage key is already a valid path. */ }
-    const { error } = await supabase.storage.from(BUCKET_NAME).remove([path]);
-    if (error) {
-      toast.error("Failed to delete file.");
-      return;
+      const changed = await changeAddressFiles(async files => {
+        if (!files.includes(fileIdentifier)) return null;
+        const reference = storageReference(fileIdentifier, BUCKET_NAME, new URL(supabase.supabaseUrl).origin);
+        if (!reference.externalUrl && reference.bucket === BUCKET_NAME) {
+          const { error } = await supabase.storage.from(BUCKET_NAME).remove([reference.path]);
+          if (error) throw error;
+        }
+        return files.filter(file => file !== fileIdentifier);
+      });
+      if (changed) toast.success("Файл видалено.");
+    } catch (error) {
+      toast.error(error.message || "Не вдалося видалити файл.");
     }
-    const updatedFiles = addressData.files.filter(
-      (id) => id !== fileIdentifier,
-    );
-    const updated = await updateAddress({ files: updatedFiles });
-    if (updated) toast.success("File deleted successfully!");
   };
 
   const handleApproveReport = async (e, report) => {
@@ -401,24 +412,25 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
 
   const source = sourceAddressId != null && sourceAddress?.id === sourceAddressId ? sourceAddress : null;
   const isService = addressData.project_type === "Service";
-  const sourceFiles = (source?.files ?? []).filter(file => file && !file.includes("original-photos") &&
-    !(addressData.files ?? []).includes(file));
+  const addressFiles = (addressData.files ?? []).filter(Boolean);
+  const inheritedFiles = (source?.files ?? []).filter(file => file && !addressFiles.includes(file));
+  const isOriginalFile = file => !isFloorPlanFile(file) && file.includes("original-photos");
+  const isStandardFile = file => !isFloorPlanFile(file) && !isOriginalFile(file);
+  const sourceFiles = inheritedFiles.filter(isStandardFile);
+  const floorPlans = addressFiles.filter(isFloorPlanFile);
+  const sourceFloorPlans = inheritedFiles.filter(isFloorPlanFile);
   const sourceOriginals = [
     source?.original_photo_url,
-    ...(source?.files ?? []).filter(file => file?.includes("original-photos")),
+    ...(source?.files ?? []).filter(file => file && isOriginalFile(file)),
   ].filter(Boolean);
 
   const originalPhotos = [
     addressData.original_photo_url,
-    ...(addressData.files || []).filter(
-      (f) => f && f.includes("original-photos"),
-    ),
+    ...addressFiles.filter(isOriginalFile),
   ].filter(Boolean);
   const uniqueOriginals = [...new Set([...originalPhotos, ...sourceOriginals])];
   const originalImages = uniqueOriginals.filter(isImage);
-  const standardFiles = (addressData.files || []).filter(
-    (f) => f && !f.includes("original-photos"),
-  );
+  const standardFiles = addressFiles.filter(isStandardFile);
 
   const aiNotes = addressData.ai_translation || "";
   const notesLimit = embedded ? 240 : 360;
@@ -974,6 +986,30 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
                 {source?.unavailable && <p className={styles.noItemsMessage}>Матеріали й файли вихідної адреси недоступні.</p>}
               </div>
             </div>
+
+            <section className={`${styles.detailCard} ${styles.floorPlanCard}`} aria-label="План будинку">
+              <div className={styles.filesHeader}>
+                <h3>План будинку</h3>
+                <FileUpload
+                  bucketName={BUCKET_NAME}
+                  label="Додати план"
+                  accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.bmp,.avif"
+                  createObjectName={floorPlanObjectName}
+                  onUploadSuccess={handleFileUploaded}
+                />
+              </div>
+              <div className={styles.cardContentWrapper}>
+                {(floorPlans.length > 0 || sourceFloorPlans.length === 0) &&
+                  <AddressFileGallery key={addressId} files={floorPlans} bucket={BUCKET_NAME}
+                    emptyMessage="План ще не додано. Можна завантажити PDF або зображення."
+                    onDelete={handleFileDelete} onImageClick={openLightbox} />}
+                {sourceFloorPlans.length > 0 && <section className={styles.sourceContext}>
+                  <h4>Плани вихідної адреси</h4>
+                  <AddressFileGallery key={sourceAddressId} files={sourceFloorPlans} bucket={BUCKET_NAME}
+                    onImageClick={openLightbox} />
+                </section>}
+              </div>
+            </section>
 
             <div className={styles.detailCard}>
               <h3>Materials</h3>

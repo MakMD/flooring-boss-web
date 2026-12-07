@@ -1,8 +1,25 @@
-export function fileName(reference) {
+const floorPlanPrefix = /^floor-plan-[a-f0-9-]{36}__/i;
+
+function storageFileName(reference) {
   const path = /^https?:\/\//i.test(reference) ? new URL(reference).pathname : String(reference).split(/[?#]/)[0];
   const name = path.split('/').at(-1) || 'Файл';
   try { return decodeURIComponent(name); } catch { return name; }
 }
+export function fileName(reference) {
+  return storageFileName(reference).replace(floorPlanPrefix, "");
+}
+
+export function isFloorPlanFile(reference) {
+  return Boolean(reference && floorPlanPrefix.test(storageFileName(reference)));
+}
+
+export function floorPlanObjectName(file) {
+  const match = /\.(pdf|jpe?g|png|gif|webp|bmp|avif)$/i.exec(file.name);
+  if (!match || !file.size) throw new Error("Виберіть непорожній PDF або зображення.");
+  const title = file.name.slice(0, match.index).replace(/[^a-z0-9_-]+/gi, "_").replace(/^_+|_+$/g, "").slice(0, 120);
+  return `floor-plan-${crypto.randomUUID()}__${title || "plan"}${match[0]}`;
+}
+
 export function isImageFile(reference) {
   if (!reference) return false;
   return /\.(jpe?g|png|gif|webp|bmp|avif)$/i.test(fileName(reference));

@@ -651,6 +651,7 @@
 }
 .mediaPreview > :is(span, button):not(.mediaOpen) { max-width: 100%; overflow-wrap: anywhere; }
 .mediaThumbnail { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
+.floorPlanCard .mediaThumbnail { object-fit: contain; }
 .mediaOpen { display: none; position: absolute; inset: 0; border: 0; background: transparent; cursor: zoom-in; }
 .mediaThumbnail + .mediaOpen { display: block; }
 .mediaCaption { display: flex; align-items: center; gap: 2px; padding-inline-start: 6px; background: var(--color-surface); }

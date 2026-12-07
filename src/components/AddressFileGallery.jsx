@@ -11,14 +11,16 @@ function DeleteFileButton({ file, onDelete }) {
     aria-label={`Видалити ${fileName(file)}`} title="Видалити файл"><FaTrash aria-hidden="true" /></button>;
 }
 
-export default function AddressFileGallery({ files, bucket, onDelete, onImageClick }) {
+export default function AddressFileGallery({
+  files, bucket, onDelete, onImageClick, emptyMessage = "No files uploaded yet.",
+}) {
   const [expanded, setExpanded] = useState(false);
   const photoListId = useId();
   const photos = files.filter(isImageFile);
   const documents = files.filter(file => !isImageFile(file));
   const shownPhotos = expanded ? photos : photos.slice(0, initialPhotoCount);
 
-  if (!files.length) return <p className={styles.noItemsMessage}>No files uploaded yet.</p>;
+  if (!files.length) return <p className={styles.noItemsMessage}>{emptyMessage}</p>;
 
   return (
     <div className={styles.fileGallery}>
