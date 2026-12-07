@@ -1,6 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dailyReportPayload } from "../src/utils/workerDailyReport.js";
+import { dailyReportPayload, workerReportPhotoKind, workerReportPhotoPath } from "../src/utils/workerDailyReport.js";
+
+test("damage photos stay distinct from material photos within the existing Storage path", () => {
+  const worker = "11111111-1111-4111-8111-111111111111";
+  const day = "2026-12-06";
+  const damage = workerReportPhotoPath(worker, 123, day, "jpg", "damage");
+  const material = workerReportPhotoPath(worker, 123, day, "png", "materials");
+  const storagePattern = /^[0-9a-f-]{36}\/[0-9]{1,19}\/[0-9]{4}-[0-9]{2}-[0-9]{2}\/[0-9a-f-]{36}\.(jpg|png|webp|avif)$/;
+  assert.match(damage, storagePattern);
+  assert.match(material, storagePattern);
+  assert.equal(workerReportPhotoKind(damage), "damage");
+  assert.equal(workerReportPhotoKind(material), "materials");
+  const oldPhoto = worker + "/123/" + day + "/aabbccdd-1122-4378-8123-455566667777.jpg";
+  assert.equal(workerReportPhotoKind(oldPhoto), "materials");
+  const payload = dailyReportPayload({ materials: "Existing note" }, [oldPhoto, damage]);
+  assert.equal(payload.materials, "Existing note");
+  assert.deepEqual(payload.material_photo_paths, [oldPhoto, damage]);
+});
 
 test("a daily report retains measured area and all separate fields", () => {
   assert.deepEqual(dailyReportPayload({

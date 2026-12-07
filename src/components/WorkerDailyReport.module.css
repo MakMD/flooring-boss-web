@@ -93,8 +93,15 @@
   resize: vertical;
 }
 
-.fields .fileLabel, .fields .photos, .files, .toolSection {
+.widePhotoField, .toolSection {
   grid-column: 1 / -1;
+}
+
+.photoField, .widePhotoField {
+  align-self: start;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
 }
 
 .fields .check {

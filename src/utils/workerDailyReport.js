@@ -8,6 +8,20 @@ export const workerReportImageTypes = {
   "image/avif": "avif",
 };
 
+// Existing material photos use UUID v4. Reserve UUID v8 names for damage photos
+// while keeping the same owner/work/day path required by Storage policies.
+export function workerReportPhotoPath(workerId, workId, day, extension, kind) {
+  const id = crypto.randomUUID();
+  const photoId = kind === "damage" ? id.slice(0, 14) + "8" + id.slice(15) : id;
+  return [workerId, workId, day, photoId + "." + extension].join("/");
+}
+
+export function workerReportPhotoKind(path) {
+  return /\/[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpg|png|webp|avif)$/.test(path)
+    ? "damage"
+    : "materials";
+}
+
 export const workerReportTextFields = [
   { name: "damage", worker: "Пошкодження підлоги", admin: "Floor damage", placeholder: "Що пошкоджено і де" },
   { name: "materials", worker: "Використані матеріали", admin: "Materials used", placeholder: "Назва, кількість та одиниця" },

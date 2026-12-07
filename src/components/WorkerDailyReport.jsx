@@ -11,6 +11,8 @@ import {
   workerReportImageTypes,
   workerReportPhotoBytes,
   workerReportPhotoLimit,
+  workerReportPhotoKind,
+  workerReportPhotoPath,
   workerReportTextFields,
   workerReportToolLimit,
 } from "../utils/workerDailyReport";
@@ -37,7 +39,29 @@ function ReportPhotos({ paths, onRemove, disabled }) {
   );
 }
 
+function PhotoField({ label, paths, pending, disabled, onAdd, onRemove, onRemovePending, wide }) {
+  return (
+    <div className={wide ? styles.widePhotoField : styles.photoField}>
+      <label className={styles.fileLabel}>{label}
+        <input type="file" accept={Object.keys(workerReportImageTypes).join(",")} multiple onChange={onAdd} />
+      </label>
+      <ReportPhotos paths={paths} disabled={disabled} onRemove={onRemove} />
+      {pending.length > 0 && <ul className={styles.files}>
+        {pending.map(({ path, file }) => <li key={path}>
+          <span>{file.name}</span>
+          <button type="button" onClick={() => onRemovePending(path)}
+            aria-label={"Прибрати " + file.name}>×</button>
+        </li>)}
+      </ul>}
+    </div>
+  );
+}
+
 function ReportDetails({ report, admin = false }) {
+  const reportPhotos = report.material_photo_paths ?? [];
+  const damagePhotos = reportPhotos.filter(path => workerReportPhotoKind(path) === "damage");
+  const materialPhotos = reportPhotos.filter(path => workerReportPhotoKind(path) === "materials");
+
   return (
     <>
       <dl className={styles.details}>
@@ -65,8 +89,10 @@ function ReportDetails({ report, admin = false }) {
           <dt>{admin ? "Earlier tool notes" : "Попередні примітки про інструменти"}</dt><dd>{report.tools_returned}</dd>
         </div>}
       </dl>
-      {report.material_photo_paths?.length > 0 && <p className={styles.photoHeading}>{admin ? "Material photos" : "Фото матеріалів"}</p>}
-      <ReportPhotos paths={report.material_photo_paths ?? []} />
+      {damagePhotos.length > 0 && <p className={styles.photoHeading}>{admin ? "Floor damage photos" : "Фото пошкоджень підлоги"}</p>}
+      <ReportPhotos paths={damagePhotos} />
+      {materialPhotos.length > 0 && <p className={styles.photoHeading}>{admin ? "Material photos" : "Фото матеріалів"}</p>}
+      <ReportPhotos paths={materialPhotos} />
       {report.photo_paths.length > 0 && <p>{admin ? "Earlier photos" : "Попередні фото"}</p>}
       <ReportPhotos paths={report.photo_paths} />
     </>
@@ -110,7 +136,7 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
     company_tools: previous.company_tools.map((tool, position) => position === index ? { ...tool, ...value } : tool),
   }));
 
-  const addFiles = (event) => {
+  const addFiles = (event, kind) => {
     const selected = Array.from(event.target.files || []);
     event.target.value = "";
     const available = workerReportPhotoLimit - files.length - form.material_photo_paths.length;
@@ -122,9 +148,21 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
     }
     setFiles(previous => [...previous, ...selected.map(file => ({
       file,
-      path: [workerId, workId, day, crypto.randomUUID() + "." + workerReportImageTypes[file.type]].join("/"),
+      path: workerReportPhotoPath(workerId, workId, day, workerReportImageTypes[file.type], kind),
     }))]);
   };
+
+  const photoFieldProps = kind => ({
+    paths: form.material_photo_paths.filter(path => workerReportPhotoKind(path) === kind),
+    pending: files.filter(({ path }) => workerReportPhotoKind(path) === kind),
+    disabled: saving,
+    onAdd: event => addFiles(event, kind),
+    onRemove: path => setForm(previous => ({
+      ...previous,
+      material_photo_paths: previous.material_photo_paths.filter(item => item !== path),
+    })),
+    onRemovePending: path => setFiles(previous => previous.filter(item => item.path !== path)),
+  });
 
   const save = async (event) => {
     event.preventDefault();
@@ -202,12 +240,15 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
               <input inputMode="decimal" value={form.completed_sqft ?? ""}
                 onChange={event => change("completed_sqft", event.target.value)} placeholder="0" maxLength={12} />
             </label>
-            {workerReportTextFields.map(({ name, worker, placeholder }) => (
-              <label key={name}>{worker}
-                <textarea value={form[name]} onChange={event => change(name, event.target.value)}
-                  placeholder={placeholder} maxLength={2000} rows={2} />
-              </label>
-            ))}
+            <label>Пошкодження підлоги
+              <textarea value={form.damage} onChange={event => change("damage", event.target.value)}
+                placeholder="Що пошкоджено і де" maxLength={2000} rows={2} />
+            </label>
+            <PhotoField label="Фото пошкоджень підлоги" {...photoFieldProps("damage")} />
+            <label>Примітка до виконаної площі
+              <textarea value={form.sqft_note} onChange={event => change("sqft_note", event.target.value)}
+                placeholder="Де або що виконано" maxLength={2000} rows={2} />
+            </label>
             <label className={styles.check}>
               <input type="checkbox" checked={form.materials_shortage}
                 onChange={event => change("materials_shortage", event.target.checked)} />
@@ -238,22 +279,11 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
               </button>
               {form.tools_returned && <p className={styles.issuedTools}>Попередня примітка: {form.tools_returned}</p>}
             </div>
-            <label className={styles.fileLabel}>Фото матеріалів
-              <input type="file" accept={Object.keys(workerReportImageTypes).join(",")} multiple onChange={addFiles} />
-            </label>
-            <ReportPhotos paths={form.material_photo_paths} disabled={saving}
-              onRemove={path => change("material_photo_paths", form.material_photo_paths.filter(item => item !== path))} />
+            <PhotoField label="Фото матеріалів" wide {...photoFieldProps("materials")} />
             {form.photo_paths.length > 0 && <div className={styles.toolSection}>
               <strong>Попередні фото</strong>
               <ReportPhotos paths={form.photo_paths} />
             </div>}
-            {files.length > 0 && <ul className={styles.files}>
-              {files.map(({ path, file }) => <li key={path}>
-                <span>{file.name}</span>
-                <button type="button" onClick={() => setFiles(previous => previous.filter(item => item.path !== path))}
-                  aria-label={"Прибрати " + file.name}>×</button>
-              </li>)}
-            </ul>}
           </fieldset>
           {conflict && <p role="alert">Звіт змінили в іншій сесії. Збережіть свої правки перед оновленням.</p>}
           <button type="submit" className={styles.save} disabled={saving || conflict || preview}>
