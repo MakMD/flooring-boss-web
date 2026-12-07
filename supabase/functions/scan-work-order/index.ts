@@ -67,7 +67,7 @@ type Category =
   | "accessory"
   | "miscellaneous"
   | "unknown";
-type Template = "floor_show" | "touchtone" | "unknown";
+type Template = "floor_show" | "touchtone" | "installation_costs" | "unknown";
 type Severity = "review" | "info";
 export interface Issue {
   code: string;
@@ -199,7 +199,7 @@ const object = (properties: Record<string, Schema>): Schema => ({
 export const PAGE_SCHEMA = object({
   is_work_order: { type: "boolean" },
   multiple_orders: { type: "boolean" },
-  template: enumeration("floor_show", "touchtone", "unknown"),
+  template: enumeration("floor_show", "touchtone", "installation_costs", "unknown"),
   page_number: nullableInteger,
   page_count: nullableInteger,
   full_page_visible: { type: "boolean" },
@@ -631,11 +631,17 @@ If two distinct orders are visible as intended documents, multiple_orders=true.
 A page can be a work-order continuation even if its header or order number is absent.
 Recognize continuations by the visible flooring work-order rows, notes, or printed page numbering.
 Keep order_number empty whenever it is not visible on the current page.
-Recognize Floor Show WORK TICKET and TouchTone WORK ORDER; otherwise template=unknown.
+Recognize Floor Show WORK TICKET, TouchTone WORK ORDER, and Installation Costs with separate Materials/Labour
+sublines and Labour Cost Total (installation_costs). The Installation Costs continuation page can contain
+just the same table heading and Labour Cost Total, without a repeated order number or new charge rows.
 Floor Show: order_number=Order Number (not Job Number); builder=Reference or explicitly labeled Customer;
 store=Store, NOT Depot or Primary Crew; address=Ship To street/unit/locality, not house model/lot/job/area.
 TouchTone: order_number=Order Number; store=company heading; builder=company in Sold To without person;
 address=Install At street/locality, NOT Sold To address. Preserve unit numbers such as #1 vs #3.
+Installation Costs: order_number is the Record Info Work Order #, never Job # or Contract #.
+Address is the Ship To street and unit, including a unit letter at the start of the street field; omit names
+and placeholder postal codes. Sold To company is the builder when explicitly shown there; Labor Vendor
+and Installer are not the builder or store. Blank Install Date stays empty, even if the footer shows a date.
 Do not assume any company, order prefix or builder. Service only if explicit repair/service scope;
 Address for a clearly identified normal installation; otherwise Unknown.
 Install Dates only: copy the entire date/range. Order Date and Printed Date are NOT install dates.
@@ -646,7 +652,14 @@ all document edges/content are present; all_rows_readable=false if even one row 
 Labor total: explicit order Labor Total, or clearly indicated grand total under TouchTone labor column.
 Repeated subtotal/grand total is ONE total; never create a work row for a total. Scope must be order,
 page or unknown; do not label a page subtotal as order total. Missing label/context -> unknown.
+In Installation Costs, Labour Cost Total on the final summary page is the order-level labor total.
 Rows: one per actual material/labor/accessory charge line, including explicit zero-priced lines.
+Installation Costs: within one Line #, transcribe each Materials and Labour subline as a separate row.
+A Labour subline is labor even under Accessories or a product-type heading. Its name is the printed Labour
+Description, not the material product name. Use only the quantity, rate and total on that Labour subline.
+Keep the printed Materials or Labour label at the start of raw_text, optionally after Line #,
+and use the shared printed Line # as printed_line_id for both sublines.
+Ignore unit-only placeholders such as EA or LF without a charge, a work description, or a quantity.
 Do not duplicate the repeated Work Order Areas & Line Notes quantity as another row.
 Name = printed product/work name. Description preserves the distinguishing printed description
 (e.g. TREAD & RISER INSTALLATION versus ordinary LVP installation). Never merge by name.
@@ -661,8 +674,11 @@ trade together. Never turn 'do not silicone over glue/mud' into a ban on all sil
 row_index is the 1-based SOURCE row whose Order Line Notes contain the instruction, even if the note
 applies to the whole job or its source row is material/accessory. This is a physical source reference,
 not your judgment about semantic scope. Notes printed below a charge row and above the next divider/row
-belong to that immediately preceding row. Only Work Order Custom Notes -> row_index=null.
-For a valid row_index use scope=work. For Work Order Custom Notes use scope=general unless genuinely
+belong to that immediately preceding row. For Installation Costs with two sublines, a Notes block about
+the charged labor goes with its Labour subline, not the product subline in the same Line #.
+Work Order Custom Notes and separate order-wide boxes (Installation Instructions, Job Site Directions)
+use row_index=null. Empty boxes and their headings are not instructions.
+For a valid row_index use scope=work. For order-wide notes use scope=general unless genuinely
 ambiguous. Never set row_index=null merely because a row note has order-wide meaning.
 Exclude contact-only sentences/names/phones/email, signature blanks and administrative/legal boilerplate.
 Split mixed contact/operational blocks and keep the operational sentences. Do not ban by person names
@@ -835,6 +851,13 @@ function hasMatchingPrintedPage(first: Page, second: Page) {
     first.page_number >= 1 && first.page_number <= first.page_count &&
     second.page_number >= 1 && second.page_number <= first.page_count &&
     first.page_number !== second.page_number);
+}
+
+function installationCostsCategory(rawText: string): Category | undefined {
+  const labels = [...rawText.matchAll(/(?:^|\r?\n)\s*(?:line\s*#?\s*\d+\s*[:–-]?\s*)?(materials?|labou?r)\b/gi)]
+    .map(match => /^labou?r$/i.test(match[1]) ? "labor" : "material");
+  if (!labels.length) return undefined;
+  return labels.every(label => label === labels[0]) ? labels[0] : "unknown";
 }
 
 export function buildResult(inputs: PageInput[], initialIssues: Issue[] = []) {
@@ -1079,12 +1102,18 @@ export function buildResult(inputs: PageInput[], initialIssues: Issue[] = []) {
     const localRows = new Map<number, WorkType>();
     const localIdentifiers = new Set<string>();
     for (let index = 0; index < p.rows.length; index++) {
-      const raw = p.rows[index],
-        row = normalizeRow(raw, image, p.page_number, index + 1, issues);
-      // Never merge rows solely because their names/numbers match.
-      // Explicit line IDs or full-page positions establish physical row identity.
+      const raw = p.rows[index];
+      const installationCosts = p.template === "installation_costs";
+      if (installationCosts &&
+        ![raw.quantity_raw, raw.rate_raw, raw.amount_raw].some(value => value.trim()) &&
+        [raw.name, raw.description].every(value => /^(?:EA|LF|SF|FT|PC|SY)?$/i.test(value.trim()))) continue;
+      const printedCategory = installationCosts ? installationCostsCategory(raw.raw_text) : undefined;
+      const category = printedCategory ?? raw.category;
+      const row = normalizeRow({ ...raw, category }, image, p.page_number, index + 1, issues);
+      // Installation Costs can print one line number for both a product and its labor.
+      const subline = installationCosts ? `:${category}` : "";
       const identity = raw.printed_line_id
-        ? `line:${raw.printed_line_id}`
+        ? `line:${raw.printed_line_id}${subline}`
         : p.page_number && p.full_page_visible
           ? `page:${p.page_number}:row:${index + 1}`
           : "";

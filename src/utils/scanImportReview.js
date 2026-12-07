@@ -1,20 +1,31 @@
 import { importedWorkAmount, plannedSquareFeet } from "./workDetails.js";
+import { scanInstructionText } from "./scanTranslation.js";
 
 const categoryLabels = {
   labor: "Робота",
   material: "Матеріал",
   accessory: "Комплектуючі",
   miscellaneous: "Інше",
+  unknown: "Потребує перевірки",
 };
 
 export function scanImportReview(data, translationNeedsReview = false) {
   const sourceRows = [data.work_types, data.work_orders, data.items].find(Array.isArray) ?? [];
+  const instructionsByWork = new Map();
+  for (const instruction of Array.isArray(data.instructions) ? data.instructions : []) {
+    if (instruction?.scope !== "work" || !instruction.work_type_id) continue;
+    const { text } = scanInstructionText(instruction);
+    if (!text) continue;
+    const notes = instructionsByWork.get(instruction.work_type_id) ?? [];
+    notes.push(text);
+    instructionsByWork.set(instruction.work_type_id, notes);
+  }
   const rows = sourceRows.filter((row) => row && typeof row === "object").map((row) => ({
     ...row,
     name: [row.name, row.product_name, row.description, row.item]
       .find((name) => typeof name === "string" && name.trim())?.trim() || "Unknown Work",
-    notes: row.line_notes || row.notes || "",
-    excluded: ["material", "accessory"].includes(row.category),
+    notes: [...new Set([row.line_notes || row.notes, ...(instructionsByWork.get(row.id) ?? [])].filter(Boolean))].join("\n"),
+    excluded: Object.hasOwn(categoryLabels, row.category) && row.category !== "labor",
     categoryLabel: Object.hasOwn(categoryLabels, row.category) ? categoryLabels[row.category] : "Без категорії",
     quantityLabel: row.quantity == null ? "" : [row.quantity, row.unit === "UNKNOWN" ? row.unit_raw : row.unit].filter((part) => part != null && part !== "").join(" "),
   }));
@@ -26,6 +37,9 @@ export function scanImportReview(data, translationNeedsReview = false) {
     ? reviewMessages.filter((message) => typeof message === "string" && message.trim())
     : [];
   if (translationNeedsReview) issues.push("Для частини інструкцій потрібно перевірити переклад.");
+  if (rows.some(row => row.category === "unknown")) {
+    issues.push("Перевірте рядки без визначеної категорії. Додайте їх, якщо це роботи.");
+  }
 
   // Different work lines can cover the same floor. Never sum their areas.
   const laborAreas = rows.filter((row) => row.category === "labor" && Number(row.sq_ft) > 0);

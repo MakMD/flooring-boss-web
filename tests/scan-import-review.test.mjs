@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { applyScanFields, scanImportReview, scannedRowAmount } from "../src/utils/scanImportReview.js";
 import { importedWorkAmount } from "../src/utils/workDetails.js";
+import { buildResult } from "../supabase/functions/scan-work-order/index.ts";
 
 test("the PDF import review distinguishes labor area, material quantity and explicit amounts", () => {
   const review = scanImportReview({ work_types: [
@@ -74,4 +75,69 @@ test("reviewed money remains independent of area and can be cleared or corrected
   assert.equal(scannedRowAmount({ ...row, amountEdit: "0" }), 0);
   assert.equal(scannedRowAmount({ ...row, amountEdit: "42,50" }), 42.5);
   assert.equal(scannedRowAmount({ sq_ft: 600 }), null);
+});
+
+test("Installation Costs imports five labor sublines and keeps their notes with the correct work", () => {
+  const row = (id, label, name, quantity, unit, rate = "", amount = "", category = "material") => ({
+    printed_line_id: String(id), name, description: "", category, area: "", quantity_raw: quantity,
+    unit_raw: unit, rate_raw: rate, amount_raw: amount, raw_text: `Line #${id} ${label} ${quantity} ${unit} ${name} ${rate} ${amount}`,
+  });
+  const header = {
+    is_work_order: true, multiple_orders: false, template: "installation_costs",
+    page_number: 1, page_count: 2, full_page_visible: true, all_rows_readable: true,
+    order_number: "WO-123", builder_name: "Example Builder", store_name: "",
+    address: "Unit B, 123 Example Street", document_type: "Address",
+    install_date_raw: "", date_source: "unknown", date_format: "unknown",
+    labor_total_raw: "", labor_total_scope: "unknown", uncertainties: [],
+  };
+  const result = buildResult([
+    { image: 1, pdfGroup: 0, page: { ...header, rows: [
+      row(1, "Materials", "LVP product", "960.54", "SF"),
+      row(1, "Labour", "Installation of LVT/LVP - Renovation", "958.08", "SF", "1.75", "1676.64"),
+      row(2, "Materials", "Reducer", "1", "EA"),
+      row(3, "Labour", "General Prep Work", "964", "SF", "0.35", "337.40"),
+      row(4, "Labour", "Appliance Manipulation Per Piece", "5", "EA", "50", "250"),
+      row(5, "Materials", "Flush Stair Nosing", "12", "EA"),
+      row(5, "Labour", "Install on Treads, Risers, Stringers, and Capping", "12", "EA", "100", "1200", "accessory"),
+      row(6, "Materials", "MDF Capping", "36", "LF"),
+      row(6, "Labour", "LF", "", "LF", "", "", "labor"),
+      row(7, "Labour", "Remove and Dispose Carpet Per Step", "12", "EA", "15", "180"),
+    ], instructions: [
+      { row_index: 4, scope: "work", original: "Floor leveling and sanding; installer to supply floor leveler.", ukrainian: "Вирівняти й відшліфувати підлогу. Суміш надає монтажник." },
+      { row_index: 5, scope: "work", original: "Water or gas lines NOT INCLUDED.", ukrainian: "Водяні та газові лінії не включено." },
+    ] } },
+    { image: 2, pdfGroup: 0, page: { ...header, page_number: 2, order_number: "", address: "",
+      labor_total_raw: "$3,644.04", labor_total_scope: "order", rows: [], instructions: [],
+    } },
+  ]);
+
+  const review = scanImportReview(result);
+  const selected = review.rows.filter(item => !item.excluded);
+  assert.deepEqual(selected.map(item => item.name), [
+    "Installation of LVT/LVP - Renovation", "General Prep Work", "Appliance Manipulation Per Piece",
+    "Install on Treads, Risers, Stringers, and Capping", "Remove and Dispose Carpet Per Step",
+  ]);
+  assert.deepEqual(selected.map(item => item.amount), [1676.64, 337.40, 250, 1200, 180]);
+  assert.equal(selected[0].sq_ft, 958.08);
+  assert.equal(result.validation.calculated_labor_total, 3644.04);
+  assert.equal(result.validation.printed_labor_total, 3644.04);
+  assert.equal(result.date, "");
+  assert.equal(result.instructions.length, 2);
+  assert.match(selected[1].notes, /Суміш надає монтажник/);
+  assert.equal(selected[2].notes, "Водяні та газові лінії не включено.");
+  assert.equal(selected[3].notes, "");
+  assert.ok(!result.issues.some(issue => issue.code === "DUPLICATE_LINE_ID" || issue.code === "ROW_CONFLICT"));
+});
+
+test("general instructions and ambiguous charges are not silently attached or selected as labor", () => {
+  const result = scanImportReview({
+    work_types: [{ id: "job-1", name: "Repair", category: "labor" }, { id: "mixed", name: "Mixed charge", category: "unknown" }],
+    instructions: [
+      { work_type_id: "job-1", scope: "general", original: "Ring the doorbell.", ukrainian: "Подзвонити у двері." },
+      { work_type_id: "job-1", scope: "work", original: "Do not sand.", ukrainian: "" },
+    ],
+  });
+  assert.equal(result.rows[0].notes, "[Потрібен переклад] Оригінал: Do not sand.");
+  assert.equal(result.rows[1].excluded, true);
+  assert.equal(result.needsReview, true);
 });
