@@ -583,14 +583,18 @@ const AddressListPage = () => {
 
     try {
       const originals = selectedFilesToScan;
-      const { pages, pageTextHints } = await prepareScanFiles(originals);
+      const { pages, pageTextHints, pagePdfGroups } = await prepareScanFiles(originals);
       const imagesBase64 = [];
       for (const page of pages) imagesBase64.push(await scanPageBase64(page));
 
       toast.loading("Розпізнавання сторінок · " + pages.length, { id: toastId });
       const { data, error } = await supabase.functions.invoke(
         "scan-work-order",
-        { body: { imagesBase64, ...(pageTextHints.some(Boolean) ? { pageTextHints } : {}) } },
+        { body: {
+          imagesBase64,
+          ...(pageTextHints.some(Boolean) ? { pageTextHints } : {}),
+          ...(pagePdfGroups.some(group => group !== null) ? { pagePdfGroups } : {}),
+        } },
       );
 
       if (error) {

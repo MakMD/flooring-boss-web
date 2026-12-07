@@ -152,10 +152,12 @@ interface ImageInput {
   textHint: string;
   url: string;
   hash: string;
+  pdfGroup: number | null;
 }
 interface PageInput {
   image: number;
   page: Page;
+  pdfGroup?: number | null;
 }
 interface Config {
   openaiKey: string;
@@ -626,6 +628,9 @@ Copy quantities, rates, amounts as EXACT visible numeric strings, preserving dec
 Do not infer missing amounts from quantity*rate, or adjust anything to match totals.
 Ignore phone screenshot UI, filename, status bar, print timestamps and unrelated background papers.
 If two distinct orders are visible as intended documents, multiple_orders=true.
+A page can be a work-order continuation even if its header or order number is absent.
+Recognize continuations by the visible flooring work-order rows, notes, or printed page numbering.
+Keep order_number empty whenever it is not visible on the current page.
 Recognize Floor Show WORK TICKET and TouchTone WORK ORDER; otherwise template=unknown.
 Floor Show: order_number=Order Number (not Job Number); builder=Reference or explicitly labeled Customer;
 store=Store, NOT Depot or Primary Crew; address=Ship To street/unit/locality, not house model/lot/job/area.
@@ -822,6 +827,16 @@ export function normalizeRow(
   };
 }
 
+function hasMatchingPrintedPage(first: Page, second: Page) {
+  const address = key(first.address);
+  return Boolean(address && address === key(second.address) &&
+    first.page_count !== null && first.page_count > 1 && first.page_count === second.page_count &&
+    first.page_number !== null && second.page_number !== null &&
+    first.page_number >= 1 && first.page_number <= first.page_count &&
+    second.page_number >= 1 && second.page_number <= first.page_count &&
+    first.page_number !== second.page_number);
+}
+
 export function buildResult(inputs: PageInput[], initialIssues: Issue[] = []) {
   if (!inputs.length) fail(422, "NO_PAGES", "Немає сторінок для обробки.");
   const issues = [...initialIssues];
@@ -851,12 +866,24 @@ export function buildResult(inputs: PageInput[], initialIssues: Issue[] = []) {
       "Фото містять різні номери нарядів. Обробіть їх окремо.",
     );
   }
-  if (inputs.length > 1 && inputs.some((i) => !i.page.order_number.trim())) {
-    fail(
-      422,
-      "UNCONFIRMED_PAGE_IDENTITY",
-      "Не вдалося підтвердити номер наряду на кожному фото.",
-    );
+  if (inputs.length > 1) {
+    const numberedPages = inputs.filter(({ page }) => key(page.order_number));
+    for (const input of inputs) {
+      if (key(input.page.order_number)) continue;
+      const samePdf = input.pdfGroup != null &&
+        numberedPages.some(numbered => numbered.pdfGroup === input.pdfGroup);
+      const matchingPhoto = input.pdfGroup == null &&
+        numberedPages.some(numbered => hasMatchingPrintedPage(input.page, numbered.page));
+      if (!samePdf && !matchingPhoto) {
+        fail(
+          422,
+          "UNCONFIRMED_PAGE_IDENTITY",
+          `Сторінка ${input.image}: не вдалося зв’язати її з нарядом. Додайте оригінальний PDF або фото, де видно номер наряду.`,
+        );
+      }
+      issue(issues, "ORDER_NUMBER_NOT_PRINTED_ON_PAGE", `images.${input.image}`,
+        `Сторінку ${input.image} додано без видимого номера наряду. Звірте її з оригіналом.`);
+    }
   }
   function header(
     field: "order_number" | "builder_name" | "store_name" | "address",
@@ -1425,6 +1452,12 @@ export async function prepareImages(body: unknown): Promise<ImageInput[]> {
     !Array.isArray(hints) || hints.length !== values.length ||
     hints.some((hint) => typeof hint !== "string" || hint.length > LIMITS.textHint)
   )) fail(400, "INVALID_PAGE_HINTS", "Текстові підказки мають відповідати сторінкам запиту.");
+  const pdfGroups = body.pagePdfGroups;
+  if (pdfGroups !== undefined && (
+    !Array.isArray(pdfGroups) || pdfGroups.length !== values.length ||
+    pdfGroups.some(group => group !== null &&
+      (typeof group !== "number" || !Number.isInteger(group) || group < 0 || group >= LIMITS.images))
+  )) fail(400, "INVALID_PAGE_PDF_GROUPS", "Групи PDF мають відповідати сторінкам запиту.");
   const result: ImageInput[] = [],
     seen = new Set<string>();
   let total = 0;
@@ -1534,6 +1567,7 @@ export async function prepareImages(body: unknown): Promise<ImageInput[]> {
       result.push({
         index: index + 1,
         textHint: hints?.[index]?.trim() ?? "",
+        pdfGroup: pdfGroups?.[index] ?? null,
         hash,
         url: `data:${mime};base64,${btoa(binary)}`,
       });
@@ -1899,6 +1933,7 @@ export async function handler(req: Request): Promise<Response> {
     const images = await prepareImages(body);
     const pages = await mapConcurrent(images, 2, async (image) => ({
       image: image.index,
+      pdfGroup: image.pdfGroup,
       page: await extract(image, config, signal, usage),
     }));
     // Reject mixed documents BEFORE any optional additional spend.

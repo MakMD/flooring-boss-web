@@ -116,8 +116,9 @@ async function renderPdf(file, remainingPages, addPage) {
 export async function prepareScanFiles(files) {
   const pages = [];
   const pageTextHints = [];
+  const pagePdfGroups = [];
   let totalBytes = 0;
-  const addPage = (page, textHint = "") => {
+  const addPage = (page, textHint = "", pdfGroup = null) => {
     if (pages.length >= MAX_PAGES) {
       throw new Error("За раз можна сканувати до 10 сторінок PDF і фото разом.");
     }
@@ -130,16 +131,18 @@ export async function prepareScanFiles(files) {
     }
     pages.push(page);
     pageTextHints.push(textHint);
+    pagePdfGroups.push(pdfGroup);
   };
 
-  for (const file of files) {
-    if (isPdf(file)) await renderPdf(file, MAX_PAGES - pages.length, addPage);
-    else {
+  for (const [index, file] of files.entries()) {
+    if (isPdf(file)) {
+      await renderPdf(file, MAX_PAGES - pages.length, (page, hint) => addPage(page, hint, index));
+    } else {
       await validateScanPhoto(file);
       addPage(file);
     }
   }
-  return { pages, pageTextHints };
+  return { pages, pageTextHints, pagePdfGroups };
 }
 
 export function scanPageBase64(file) {
