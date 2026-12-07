@@ -33,7 +33,7 @@ import {
 import { Formik, Form, Field, ErrorMessage } from "formik";
 import * as Yup from "yup";
 import { prepareScanFiles, scanFileAccept, scanOriginalExtension, scanPageBase64 } from "../utils/scanFiles.js";
-import { applyScanFields, scanImportReview, scannedRowAmount } from "../utils/scanImportReview.js";
+import { applyScanFields, scanImportReview, scannedProjectSaveMessage, scannedRowAmount, verifyScannedProjectSchema } from "../utils/scanImportReview.js";
 import { formatSquareFeet, maxCustomWorkNameLength, plannedSquareFeet } from "../utils/workDetails.js";
 import { pickupFieldsForCreate } from "../utils/servicePickup.js";
 
@@ -171,6 +171,7 @@ const AddressListPage = () => {
   const attemptedScanImport = useRef(null);
   const savingProject = useRef(false);
   const [isSavingProject, setIsSavingProject] = useState(false);
+  const [scanSaveError, setScanSaveError] = useState(null);
 
   const [duplicateWarning, setDuplicateWarning] = useState(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -402,27 +403,22 @@ const AddressListPage = () => {
   }, [addresses]);
 
   const saveProjectToDatabase = async (values, resetForm) => {
-    let pickupFields;
+    if (values.scan_import_id) await verifyScannedProjectSchema(supabase);
+    const pickupFields = await pickupFieldsForCreate(supabase, values);
     const originalUrls = [];
-    try {
-      pickupFields = await pickupFieldsForCreate(supabase, values);
-      const bucket = values.scan_originals.length ? supabase.storage.from("original-photos") : null;
-      for (const file of values.scan_originals) {
-        let url = uploadedScanFiles.current.get(file);
-        if (!url) {
-          const extension = scanOriginalExtension(file);
-          const path = crypto.randomUUID() + "." + extension;
-          const contentType = extension === "pdf" ? "application/pdf" : "image/" + (extension === "jpg" ? "jpeg" : extension);
-          const { error } = await bucket.upload(path, file, { contentType });
-          if (error) throw new Error("Не вдалося зберегти «" + file.name + "»: " + error.message);
-          url = bucket.getPublicUrl(path).data.publicUrl;
-          uploadedScanFiles.current.set(file, url);
-        }
-        originalUrls.push(url);
+    const bucket = values.scan_originals.length ? supabase.storage.from("original-photos") : null;
+    for (const file of values.scan_originals) {
+      let url = uploadedScanFiles.current.get(file);
+      if (!url) {
+        const extension = scanOriginalExtension(file);
+        const path = crypto.randomUUID() + "." + extension;
+        const contentType = extension === "pdf" ? "application/pdf" : "image/" + (extension === "jpg" ? "jpeg" : extension);
+        const { error } = await bucket.upload(path, file, { contentType });
+        if (error) throw new Error("Не вдалося зберегти «" + file.name + "»: " + error.message);
+        url = bucket.getPublicUrl(path).data.publicUrl;
+        uploadedScanFiles.current.set(file, url);
       }
-    } catch (error) {
-      toast.error(error.message || "Не вдалося перевірити позначку матеріалів. Спробуйте ще раз.");
-      return;
+      originalUrls.push(url);
     }
     const combinedFiles = [
       ...originalUrls,
@@ -470,11 +466,11 @@ const AddressListPage = () => {
       }).single()
       : await supabase.from("addresses").insert([newAddressObject]).select().single();
 
-    if (addressError) {
-      toast.error(addressError.code === "PGRST202"
-        ? "Збереження сканів потребує встановлення міграції Supabase."
-        : "Не вдалося зберегти проєкт: " + addressError.message);
-      return;
+    if (addressError || !newAddressData) {
+      const message = values.scan_import_id
+        ? scannedProjectSaveMessage(addressError)
+        : "Не вдалося зберегти проєкт" + (addressError?.message ? ": " + addressError.message : ".");
+      throw new Error(message);
     }
 
     toast.success("Project created successfully!");
@@ -490,10 +486,13 @@ const AddressListPage = () => {
     if (savingProject.current) return;
     savingProject.current = true;
     setIsSavingProject(true);
+    setScanSaveError(null);
     try {
       await saveProjectToDatabase(values, resetForm);
     } catch (error) {
-      toast.error(error.message || "Не вдалося зберегти проєкт.");
+      const message = error.message || "Не вдалося зберегти проєкт.";
+      if (values.scan_import_id) setScanSaveError({ id: values.scan_import_id, message });
+      else toast.error(message);
     } finally {
       savingProject.current = false;
       setIsSavingProject(false);
@@ -1336,6 +1335,9 @@ const AddressListPage = () => {
                     </p>
                   )}
 
+                  {scanSaveError?.id === values.scan_import_id && scanSaveError && (
+                    <p className={styles.scanSaveError} role="alert">{scanSaveError.message}</p>
+                  )}
                   <div className={styles.formFooter}>
                     <input
                       type="file"

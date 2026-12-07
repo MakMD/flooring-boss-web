@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyScanFields, scanImportReview, scannedRowAmount } from "../src/utils/scanImportReview.js";
+import { applyScanFields, scanImportReview, scannedProjectSaveMessage, scannedRowAmount, verifyScannedProjectSchema } from "../src/utils/scanImportReview.js";
+
+test("scanned project save checks the schema without reading project rows", async () => {
+  const probe = error => ({ from(table) {
+    assert.equal(table, "addresses");
+    return { select(field) {
+      assert.equal(field, "scan_import_id");
+      return { async limit(count) { assert.equal(count, 0); return { error }; } };
+    } };
+  } });
+  await verifyScannedProjectSchema(probe(null));
+  await assert.rejects(verifyScannedProjectSchema(probe({ code: "42703" })), /ще не ввімкнено/);
+  assert.equal(scannedProjectSaveMessage({ code: "PGRST202" }), scannedProjectSaveMessage({ code: "42703" }));
+  assert.equal(scannedProjectSaveMessage({ code: "42501", message: "Write denied" }), "Write denied");
+});
 import { importedWorkAmount } from "../src/utils/workDetails.js";
 import { buildResult } from "../supabase/functions/scan-work-order/index.ts";
 

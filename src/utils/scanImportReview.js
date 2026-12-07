@@ -61,6 +61,19 @@ export function scanImportReview(data, translationNeedsReview = false) {
   return { rows, plannedArea, plannedAreaSource, issues: [...new Set(issues)], needsReview: Boolean(data.needs_review || issues.length) };
 }
 
+export function scannedProjectSaveMessage(error) {
+  if (["PGRST202", "PGRST204", "42703"].includes(error?.code)) {
+    return "У підключеній базі ще не ввімкнено збереження сканів. Дані й вибрані файли залишилися у відкритій формі.";
+  }
+  return error?.message || "Не вдалося зберегти сканований проєкт. Спробуйте ще раз.";
+}
+
+export async function verifyScannedProjectSchema(client) {
+  // Read no project data. Check the migration before uploading original documents.
+  const { error } = await client.from("addresses").select("scan_import_id").limit(0);
+  if (error) throw new Error(scannedProjectSaveMessage(error));
+}
+
 export function scannedRowAmount(row) {
   if (row.amountEdit === undefined) return importedWorkAmount(row);
   const text = row.amountEdit.trim().replace(",", ".");
