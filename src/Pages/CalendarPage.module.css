@@ -244,7 +244,7 @@
  .navbar .navGroup { order: 1; flex: 0 1 auto; }
  .navbar .summaryBadges { order: 2; }
  .navbar .filterBar { order: 3; display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
- .navbar .viewControls { order: 4; margin-left: auto; }
+ .calendarContainer .navbar .viewControls { order: 1; }
  .navbar .searchToggle { flex: 0 0 40px; }
  .navbar .filterToggle { order: 1; }
  .navbar .filterBar > .expandButton:not(.filterToggle) { order: 2; }
@@ -290,10 +290,14 @@
 @media (min-width: 768px) and (max-width: 1100px) {
  .navbar { display: flex; flex-wrap: wrap; }
  .navbar .filterBar { flex-basis: 100%; display: flex; flex-wrap: wrap; margin: 0; width: 100%; }
- .navbar .summaryBadges { margin-right: auto; }
+ .calendarContainer .navbar :is(.navGroup, .viewControls) { order: 1; }
+ .calendarContainer .navbar .summaryBadges { order: 2; margin-right: auto; }
+ .calendarContainer .navbar .filterBar { order: 3; }
 }
 @media (max-width: 767px) {
  .navbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "dates dates" "filters filters" "extras view" "summary summary"; }
+ .calendarContainer .navbar { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "dates dates" "view extras" "filters filters" "summary summary"; }
+ .calendarContainer .navbar .dateExtras { justify-content: flex-end; }
  .navbar .navGroup { grid-area: dates; grid-template-columns: 44px minmax(0, 1fr) 44px; }
  .navbar .navGroup > .iconBtn:last-child { grid-column: 3; min-height: 44px; height: 44px; }
  .navbar button, .navbar input, .navbar select { min-height: 44px; }

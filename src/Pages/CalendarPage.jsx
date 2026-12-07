@@ -405,7 +405,12 @@ const CalendarPage = () => {
           customInput={<button type="button" className={styles.datePickerBtn}>{headerText}<FaRegCalendarAlt /></button>}
           renderDayContents={renderDayContents} calendarClassName={styles.customCalendar} />
         <button type="button" onClick={handleNext} className={styles.iconBtn} aria-label={viewMode === "week" ? "Next week" : "Next day"}><FaChevronRight /></button>
-      </div><div className={styles.dateExtras}>
+      </div>
+      <div className={styles.viewControls} role="group" aria-label="Період календаря">
+        <button type="button" aria-pressed={viewMode === "day"} onClick={() => setViewMode("day")} className={styles.textBtn}><FaRegCalendar /> День</button>
+        <button type="button" aria-pressed={viewMode === "week"} onClick={() => setViewMode("week")} className={styles.textBtn}><FaRegCalendarAlt /> Тиждень</button>
+      </div>
+      <div className={styles.dateExtras}>
         <button type="button" className={styles.textBtn} onClick={goToCurrentWeek}>Поточний тиждень</button>
         <button type="button" onClick={fetchEvents} disabled={loading} className={styles.iconBtn} aria-label="Refresh calendar"><FaSyncAlt /></button>
       </div>
@@ -414,10 +419,6 @@ const CalendarPage = () => {
           <span>{summary.total} проєктів</span>
           <span className={styles.summaryUnassigned}>{summary.unassigned} непризначених</span>
         </>}
-      </div>
-      <div className={styles.viewControls}>
-        <button type="button" aria-pressed={viewMode === "day"} onClick={() => setViewMode("day")} className={styles.textBtn}><FaRegCalendar /> День</button>
-        <button type="button" aria-pressed={viewMode === "week"} onClick={() => setViewMode("week")} className={styles.textBtn}><FaRegCalendarAlt /> Тиждень</button>
       </div>
     <div className={`${styles.filterBar} ${filtersOpen ? styles.mobileFiltersOpen : ""}`}>
       <button ref={searchToggle} type="button" className={styles.searchToggle} aria-label="Пошук" aria-expanded={searchOpen} aria-controls="calendar-search" onClick={() => { setSearchOpen(value => !value); setFiltersOpen(false); }}><FaSearch /><span>Пошук</span>{searchQuery && <span title={searchQuery} aria-label={`Пошук застосовано: ${searchQuery}`} className={styles.searchActive}>●</span>}</button>
