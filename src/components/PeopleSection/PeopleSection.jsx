@@ -1,10 +1,10 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../supabaseClient";
 import PeopleList from "../PeopleList/PeopleList";
 import SkeletonLoader from "../SkeletonLoader/SkeletonLoader";
 import EmptyState from "../EmptyState/EmptyState";
-import { FaPlus, FaUsersSlash, FaEdit, FaCheck, FaTimes } from "react-icons/fa";
+import { FaPlus, FaUsersSlash, FaEdit, FaCheck, FaTimes, FaSearch } from "react-icons/fa";
 import styles from "./PeopleSection.module.css";
 import commonStyles from "../../styles/common.module.css";
 import toast from "react-hot-toast";
@@ -16,6 +16,7 @@ const PeopleSection = () => {
   const [isEditing, setIsEditing] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [newName, setNewName] = useState("");
+  const [search, setSearch] = useState("");
   const [addLoading, setAddLoading] = useState(false);
   const navigate = useNavigate();
 
@@ -99,7 +100,16 @@ const PeopleSection = () => {
     }
   };
 
-  const activePeople = people.filter((p) => p.status === "active");
+  const activePeople = useMemo(() => people.filter(person => person.status === "active"), [people]);
+  const visiblePeople = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    if (!query) return activePeople;
+    const phoneQuery = /^[+()\d.\s-]+$/.test(query) ? query.replace(/\D/g, "") : "";
+    return activePeople.filter(person =>
+      person.name?.toLocaleLowerCase().includes(query) ||
+      (phoneQuery && person.phone?.replace(/\D/g, "").includes(phoneQuery))
+    );
+  }, [activePeople, search]);
 
   return (
     <div className={styles.pageContainer}>
@@ -159,13 +169,29 @@ const PeopleSection = () => {
               <SkeletonLoader count={6} />
             </div>
           ) : activePeople.length > 0 ? (
-            <PeopleList
-              people={activePeople}
-              isEditing={isEditing}
-              onToggleStatus={handleToggleStatus}
-              onUpdatePersonName={handleUpdatePersonName}
-              onUpdatePersonPhone={handleUpdatePersonPhone}
-            />
+            <>
+              <div className={styles.listToolbar}>
+                <h2>Active workers <span aria-label={`${activePeople.length} active workers`}>{activePeople.length}</span></h2>
+                <label className={styles.searchField}>
+                  <FaSearch aria-hidden="true" />
+                  <input type="search" value={search} onChange={event => setSearch(event.target.value)}
+                    aria-label="Search by name or phone" placeholder="Search by name or phone" />
+                </label>
+              </div>
+              {visiblePeople.length ? (
+                <PeopleList
+                  people={visiblePeople}
+                  isEditing={isEditing}
+                  onToggleStatus={handleToggleStatus}
+                  onUpdatePersonName={handleUpdatePersonName}
+                  onUpdatePersonPhone={handleUpdatePersonPhone}
+                />
+              ) : (
+                <EmptyState message="No workers match your search.">
+                  <button type="button" className={commonStyles.buttonSecondary} onClick={() => setSearch("")}>Clear search</button>
+                </EmptyState>
+              )}
+            </>
           ) : (
             <EmptyState message="No active workers found. Add one to get started!">
               <button

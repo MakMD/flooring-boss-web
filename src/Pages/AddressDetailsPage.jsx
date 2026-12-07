@@ -1,7 +1,7 @@
 // src/Pages/AddressDetailsPage.jsx
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import { supabase } from "../supabaseClient";
 import {
   FaArrowLeft,
@@ -54,6 +54,20 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
   const navigate = useNavigate();
 
   const [addressData, setAddressData] = useState(null);
+  const sourceAddressId = addressData?.source_address_id;
+  const [sourceAddress, setSourceAddress] = useState(null);
+  useEffect(() => {
+    if (sourceAddressId == null) return;
+    let active = true;
+    async function loadSource() {
+      const { data, error } = await supabase.from("addresses")
+        .select("id, original_photo_url, files, notes, sq_ft_notes")
+        .eq("id", sourceAddressId).eq("is_deleted", false).maybeSingle();
+      if (active) setSourceAddress(error || !data ? { id: sourceAddressId, unavailable: true } : data);
+    }
+    loadSource();
+    return () => { active = false; };
+  }, [sourceAddressId]);
   useEffect(() => {
     if (addressData) window.dispatchEvent(new Event("assignments:refresh"));
   }, [addressData]);
@@ -385,58 +399,72 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
 
   const statusStyle = getStatusStyle(editedData.status);
 
+  const source = sourceAddressId != null && sourceAddress?.id === sourceAddressId ? sourceAddress : null;
+  const isService = addressData.project_type === "Service";
+  const sourceFiles = (source?.files ?? []).filter(file => file && !file.includes("original-photos") &&
+    !(addressData.files ?? []).includes(file));
+  const sourceOriginals = [
+    source?.original_photo_url,
+    ...(source?.files ?? []).filter(file => file?.includes("original-photos")),
+  ].filter(Boolean);
+
   const originalPhotos = [
     addressData.original_photo_url,
     ...(addressData.files || []).filter(
       (f) => f && f.includes("original-photos"),
     ),
   ].filter(Boolean);
-  const uniqueOriginals = [...new Set(originalPhotos)];
+  const uniqueOriginals = [...new Set([...originalPhotos, ...sourceOriginals])];
   const originalImages = uniqueOriginals.filter(isImage);
   const standardFiles = (addressData.files || []).filter(
     (f) => f && !f.includes("original-photos"),
   );
 
   const aiNotes = addressData.ai_translation || "";
-  const shortenAiNotes = embedded && aiNotes.length > 240 && !showFullAiNotes;
-  const aiNotesPreview = shortenAiNotes ? aiNotes.slice(0, 240).replace(/\s+\S*$/, "") + "…" : aiNotes;
+  const notesLimit = embedded ? 240 : 360;
+  const notesExcerpt = aiNotes.split("\n").slice(0, 4).join("\n").slice(0, notesLimit);
+  const hasMoreAiNotes = notesExcerpt.length < aiNotes.length;
+  const aiNotesPreview = hasMoreAiNotes && !showFullAiNotes ? notesExcerpt.trimEnd() + "…" : aiNotes;
 
-  const renderProjectDetails = (sections = "all") => (
+  const projectStatus = (
+    <select
+      name="status"
+      aria-label="Project status"
+      value={editedData.status}
+      onChange={handleStatusChange}
+      className={styles.projectStatusSelect}
+      style={{ backgroundColor: statusStyle.bg, color: statusStyle.color }}
+    >
+      <option value="In Process">In Process</option>
+      <option value="Ready">Ready</option>
+      <option value="Not Finished">Not Finished</option>
+    </select>
+  );
+
+  const renderProjectDetails = (sections, workContent) => (
     <div className={embedded ? styles.embeddedDetailGrid : styles.detailsGrid}>
-          {sections !== "extras" && <div className={embedded ? styles.embeddedPrimaryGrid : styles.gridColumn}>
+          {sections !== "extras" && <div className={embedded ? styles.embeddedPrimaryGrid : styles.projectMain}>
             <div className={styles.detailCard}>
-              <h3>General Project Details</h3>
-              <div className={styles.cardContentWrapper}>
-                <div className={styles.detailItem}>
-                  <label>Status</label>
-                  <div className={styles.statusCell}>
-                    <select
-                      name="status"
-                      value={editedData.status}
-                      onChange={handleStatusChange}
-                      className={styles.editInput}
-                      style={{
-                        backgroundColor: statusStyle.bg,
-                        color: statusStyle.color,
-                        fontWeight: "bold",
-                        cursor: "pointer",
-                        border: "none",
-                        outline: "none",
-                        padding: "8px 14px",
-                      }}
-                    >
-                      <option value="In Process">In Process</option>
-                      <option value="Ready">Ready</option>
-                      <option value="Not Finished">Not Finished</option>
-                    </select>
-                  </div>
+              {embedded ? <h3>General Project Details</h3> : (
+                <div className={styles.overviewHeader}>
+                  <h3>General Project Details</h3>
+                  {projectStatus}
                 </div>
+              )}
+              <div className={styles.cardContentWrapper + (embedded ? "" : " " + styles.overviewInfo)}>
+                {embedded && (
+                  <div className={styles.detailItem}>
+                    <label>Status</label>
+                    <div className={styles.statusCell}>{projectStatus}</div>
+                  </div>
+                )}
 
                 <div className={styles.detailItem}>
-                  <label>Work Order #</label>
+                  <label htmlFor="details-work_order_number">Work Order #</label>
                   {isEditing ? (
                     <input
                       type="text"
+                      id="details-work_order_number"
                       name="work_order_number"
                       value={editedData.work_order_number}
                       onChange={handleInputChange}
@@ -448,10 +476,25 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
                   )}
                 </div>
 
+                {sourceAddressId != null && (
+                  <div className={styles.detailItem}>
+                    <label>Вихідний ордер</label>
+                    <div>
+                      <Link to={"/address/" + sourceAddressId}>
+                        {addressData.source_work_order_number || "Відкрити вихідну адресу"}
+                      </Link>
+                      {addressData.source_order_date && <> · <time dateTime={addressData.source_order_date}>
+                        {addressData.source_order_date}
+                      </time></>}
+                    </div>
+                  </div>
+                )}
+
                 <div className={styles.detailItem}>
-                  <label>Client (Builder)</label>
+                  <label htmlFor="details-builder_id">Client (Builder)</label>
                   {isEditing ? (
                     <select
+                      id="details-builder_id"
                       name="builder_id"
                       value={editedData.builder_id}
                       onChange={handleInputChange}
@@ -470,9 +513,10 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
                   )}
                 </div>
                 <div className={styles.detailItem}>
-                  <label>Store</label>
+                  <label htmlFor="details-store_id">Store</label>
                   {isEditing ? (
                     <select
+                      id="details-store_id"
                       name="store_id"
                       value={editedData.store_id}
                       onChange={handleInputChange}
@@ -491,10 +535,11 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
                   )}
                 </div>
                 <div className={styles.detailItem}>
-                  <label>Project Date</label>
+                  <label htmlFor="details-date">{isService ? "Дата сервісу" : "Project Date"}</label>
                   {isEditing ? (
                     <input
                       type="date"
+                      id="details-date"
                       name="date"
                       value={editedData.date}
                       onChange={handleInputChange}
@@ -504,6 +549,18 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
                     <p>{addressData.date || "N/A"}</p>
                   )}
                 </div>
+                {isService && addressData.service_time && (
+                  <div className={styles.detailItem}>
+                    <label>Час сервісу</label>
+                    <p><time dateTime={addressData.service_time}>{addressData.service_time.slice(0, 5)}</time> · Calgary</p>
+                  </div>
+                )}
+                {isService && addressData.notes && (
+                  <div className={styles.detailItem + " " + styles.serviceInstructions}>
+                    <label>Інструкція до сервісу</label>
+                    <p>{addressData.notes}</p>
+                  </div>
+                )}
                 <div className={styles.detailItem}>
                   <label htmlFor="address-planned-sqft">Planned Area (ft²)</label>
                   {isEditing && Object.hasOwn(addressData, "planned_sqft") ? (
@@ -524,10 +581,10 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
             </div>
 
             {(embedded || uniqueOriginals.length > 0 ||
-              addressData.ai_translation ||
+              addressData.ai_translation || source?.notes ||
               isEditing) && (
               <div className={styles.detailCard}>
-                <h3>Scanned Document & AI Notes</h3>
+                <h3>{sourceAddressId != null ? "Скани та інструкції ордера" : "Scanned Document & AI Notes"}</h3>
                 <div className={`${styles.cardContentWrapper} ${styles.scanContent}`}>
                   <div className={`${styles.scanLayout} ${uniqueOriginals.length > 0 ? styles.scanWithOriginals : ""}`}>
                     {uniqueOriginals.length > 0 && (
@@ -569,6 +626,10 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
                       </div>
                     )}
 
+                    {source?.notes && source.notes !== addressData.notes && <div className={styles.scanGroup}>
+                      <h4>Нотатки вихідної адреси</h4>
+                      <div style={{ whiteSpace: "pre-wrap" }}>{source.notes}</div>
+                    </div>}
                     <div className={styles.scanGroup}>
                       <h4>AI Instructions / Translation</h4>
                       {isEditing ? (
@@ -586,8 +647,8 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
                           {aiNotes ? (
                             <>
                               <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{aiNotesPreview}</p>
-                              {embedded && aiNotes.length > 240 && <button type="button"
-                                className={styles.embeddedNotesToggle} aria-expanded={showFullAiNotes}
+                              {hasMoreAiNotes && <button type="button"
+                                className={styles.notesToggle} aria-expanded={showFullAiNotes}
                                 onClick={() => setShowFullAiNotes(value => !value)}>
                                 {showFullAiNotes ? "Згорнути текст" : "Показати весь текст"}
                               </button>}
@@ -604,6 +665,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
                 </div>
               </div>
             )}
+            {workContent}
           </div>}
 
           {sections !== "primary" && <div className={styles.gridColumn}>
@@ -882,6 +944,14 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
                 ) : (
                   <p className={styles.noItemsMessage}>No notes yet.</p>
                 )}
+                {source?.sq_ft_notes?.length > 0 && (
+                  <section className={styles.sourceContext}>
+                    <h4>Нотатки про площу з вихідної адреси</h4>
+                    <ul className={styles.notesList}>
+                      {source.sq_ft_notes.map((note, index) => <li className={styles.noteItem} key={index}>{note}</li>)}
+                    </ul>
+                  </section>
+                )}
               </div>
             </div>
 
@@ -896,6 +966,12 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
               <div className={styles.cardContentWrapper}>
                 <AddressFileGallery key={addressId} files={standardFiles} bucket={BUCKET_NAME}
                   onDelete={handleFileDelete} onImageClick={openLightbox} />
+                {sourceFiles.length > 0 && <section className={styles.sourceContext}>
+                  <h4>Файли й фото вихідної адреси</h4>
+                  <AddressFileGallery key={sourceAddressId} files={sourceFiles} bucket={BUCKET_NAME}
+                    onImageClick={openLightbox} />
+                </section>}
+                {source?.unavailable && <p className={styles.noItemsMessage}>Матеріали й файли вихідної адреси недоступні.</p>}
               </div>
             </div>
 
@@ -903,6 +979,10 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
               <h3>Materials</h3>
               <div className={styles.cardContentWrapper}>
                 <MaterialsManager addressId={addressId} />
+                {source && !source.unavailable && <section className={styles.sourceContext}>
+                  <h4>Матеріали вихідної адреси</h4>
+                  <MaterialsManager addressId={source.id} readOnly />
+                </section>}
               </div>
             </div>
           </div>}
@@ -911,7 +991,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
 
   const workSection = (
     <div className={styles.fullWidthSection}>
-          <div className={styles.detailCard}>
+          <div className={styles.detailCard + " " + styles.workCard}>
             <h3>Work Types & Payments</h3>
             <div className={styles.cardContentWrapper}>
               <WorkTypesManager
@@ -1092,9 +1172,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
               {renderProjectDetails("extras")}
             </details>
           </>
-        ) : renderProjectDetails()}
-
-        {!embedded && workSection}
+        ) : renderProjectDetails("all", workSection)}
       </div>
     </div>
   );

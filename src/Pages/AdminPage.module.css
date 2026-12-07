@@ -1,141 +1,84 @@
-.pageContainer {
-  min-height: 100vh;
-  background-color: var(--color-background);
-  padding: 16px;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-}
-
-.mobileLayout {
-  width: 100%;
-  max-width: 800px; /* Звужено для кращого вигляду списків на ПК */
-  background-color: #f5f5f5;
-  border-radius: 8px;
-  display: flex;
-  flex-direction: column;
-}
-
-.header {
-  background-color: #ffffff;
-  padding: 24px 20px;
-  border-bottom: 1px solid var(--color-border);
-  border-radius: 8px 8px 0 0;
-  text-align: center;
-}
-
-.pageTitle {
-  font-size: 1.8rem;
-  font-weight: 700;
-  color: #222222;
-  margin: 0 0 8px 0;
-}
-
-.pageSubtitle {
-  font-size: 1rem;
-  color: #555555;
-  margin: 0;
-}
+.pageContainer { composes: pageContainer from "./StoreInvoicesListPage.module.css"; }
+.layout { composes: mobileLayout from "./StoreInvoicesListPage.module.css"; }
+.header { composes: header from "./StoreInvoicesListPage.module.css"; }
+.pageTitle { composes: pageTitle from "./StoreInvoicesListPage.module.css"; }
 
 .managersList {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 20px;
-}
-
-.managerCard {
-  background-color: #ffffff;
-  border-radius: 8px;
-  border: 1px solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-  box-shadow: var(--shadow-sm);
-  overflow: hidden;
-}
-
-.cardHeader {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 20px;
-  background-color: #ffffff;
-  cursor: pointer;
-  transition: background-color 0.2s;
-  /* При закритому стані нижньої рамки немає */
-  border-bottom: none;
-}
-
-.cardHeader:hover {
-  background-color: #f9f9f9;
-}
-
-/* Коли картка відкрита, з'являється лінія між заголовком і контентом */
-.cardHeader.open {
-  border-bottom: 1px solid var(--color-border);
-}
-
-.headerTitleGroup {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 12px;
 }
-
-.headerTitleGroup h2 {
-  margin: 0;
-  font-size: 1.15rem;
-  color: #222222;
-}
-
-.cardIcon {
-  font-size: 1.3rem;
-  color: #cfa85c;
-}
-
-.chevron {
-  font-size: 1.8rem;
-  color: #aaaaaa;
-  transition: transform 0.3s ease;
-}
-
-.chevron.open {
-  transform: rotate(180deg);
-}
-
-.cardContent {
-  padding: 20px;
-}
-
-.rulesHeader {
-  width: 100%;
-  border: 0;
+.sectionTitle, .sectionPanel {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-lg);
+  background: var(--color-surface);
   color: var(--color-text-primary);
-  font: inherit;
-  font-size: 1.15rem;
-  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+.sectionTitle { margin: 0; font: inherit; }
+.cardHeader {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--border-radius-lg);
+  background: transparent;
+  color: inherit;
+  font: 750 1rem/1.35 var(--font-heading);
   text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
+.cardHeader:hover, .cardHeader[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--color-primary) 15%, var(--color-surface));
+}
+.cardIcon { composes: iconGold from "./StoreInvoicesListPage.module.css"; }
+.chevron { color: var(--color-text-secondary); font-size: 1.35rem; }
+.cardHeader[aria-expanded="true"] .chevron { transform: rotate(180deg); }
 
-.rulesEditor, .rulesActions {
+.sectionPanel:not([hidden]) { display: flex; flex-direction: column; }
+.panelHeader {
   display: flex;
-  align-items: flex-start;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: var(--border-radius-lg) var(--border-radius-lg) 0 0;
+  background: color-mix(in srgb, var(--color-primary) 15%, var(--color-surface));
+}
+.panelHeader h3 { margin: 0; font: 750 1rem/1.35 var(--font-heading); overflow-wrap: anywhere; }
+.closePanel {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+.closePanel:hover { border-color: var(--color-primary-hover); }
+.cardContent { min-width: 0; min-height: 0; padding: 12px 14px; }
+.cardHeader:focus-visible, .closePanel:focus-visible,
+.rulesEditor :is(button, textarea):focus-visible {
+  outline: 2px solid var(--color-primary-hover);
+  outline-offset: -2px;
 }
 
-.rulesEditor {
-  flex-direction: column;
-}
-
-.rulesEditor p {
-  margin: 0;
-  color: var(--color-text-secondary);
-  font-size: .875rem;
-}
-
-.rulesEditor label {
-  font-weight: 600;
-}
-
+.rulesEditor { display: grid; gap: 8px; }
+.rulesEditor p { margin: 0; color: var(--color-text-secondary); font-size: .875rem; }
+.rulesEditor label { font-weight: 650; }
 .rulesEditor textarea {
   box-sizing: border-box;
   width: 100%;
@@ -143,112 +86,43 @@
   padding: 10px;
   border: 1px solid var(--color-border);
   border-radius: var(--border-radius-md);
-  resize: vertical;
-  font: inherit;
-  color: var(--color-text-primary);
   background: var(--color-background);
+  color: var(--color-text-primary);
+  font: inherit;
+  resize: vertical;
 }
-
-.rulesActions {
-  flex-wrap: wrap;
-}
-
+.rulesActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .rulesSave, .rulesSecondary {
   min-height: 44px;
   padding: 6px 12px;
   border: 1px solid var(--color-border);
   border-radius: var(--border-radius-md);
-  font: inherit;
-  font-weight: 600;
+  font: 650 .9rem var(--font-main);
   cursor: pointer;
 }
+.rulesSave { color: var(--color-secondary); background: var(--color-primary); }
+.rulesSave:not(:disabled):hover { background: var(--color-primary-hover); }
+.rulesSave:disabled { opacity: .55; cursor: default; }
+.rulesSecondary { color: var(--color-text-primary); background: var(--color-surface); }
 
-.rulesSave {
-  color: #241c11;
-  background: var(--color-primary);
+@media (min-width: 851px) {
+  .managersList[data-open="false"] .sectionTitle:first-child { grid-column: 1 / -1; }
+  .managersList[data-open="true"] {
+    grid-template-columns: minmax(240px, 28%) minmax(0, 1fr);
+    grid-template-rows: repeat(var(--admin-short-rows), min-content) minmax(min-content, 1fr);
+  }
+  .managersList[data-open="true"] .sectionTitle { grid-column: 1; }
+  .sectionPanel {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    max-height: min(72dvh, 740px);
+  }
+  .sectionPanel .cardContent { overflow: auto; overscroll-behavior: contain; }
 }
-
-.rulesSecondary {
-  color: var(--color-text-primary);
-  background: var(--color-surface);
+@media (max-width: 850px) {
+  .managersList { grid-template-columns: minmax(0, 1fr); }
 }
-
-.rulesSave:disabled {
-  opacity: .55;
-  cursor: default;
-}
-
-.rulesHeader:focus-visible, .rulesEditor :is(button, textarea):focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -2px;
-}
-
-/* --- ПОВНІСТЮ МОБІЛЬНА ВЕРСІЯ --- */
-@media (max-width: 767px) {
-  .pageContainer {
-    padding: 0;
-    width: 100vw;
-    margin-left: calc(-50vw + 50%);
-    margin-right: calc(-50vw + 50%);
-  }
-
-  .mobileLayout {
-    border-radius: 0;
-    background-color: #ffffff;
-  }
-
-  .header {
-    border-radius: 0;
-  }
-
-  .managersList {
-    padding: 0;
-    gap: 0; /* Прибираємо відступи між картками */
-  }
-
-  .managerCard {
-    border-radius: 0;
-    border-left: none;
-    border-right: none;
-    border-top: none;
-    border-bottom: 1px solid var(--color-border);
-    box-shadow: none;
-  }
-
-  .managerCard:last-child {
-    border-bottom: none;
-  }
-
-  /* Перетворюємо заголовки на бежеві роздільники */
-  .cardHeader {
-    background-color: #e8e6df;
-    padding: 14px 20px;
-  }
-
-  .cardHeader.open {
-    border-bottom: 1px solid #dcdad3;
-  }
-
-  .cardHeader:hover {
-    background-color: #e8e6df;
-  }
-
-  :root[data-theme="dark"] .cardHeader {
-    background-color: #2a2a2a;
-    border-color: #444;
-  }
-
-  .headerTitleGroup h2 {
-    font-size: 1rem;
-    font-weight: 600;
-    color: #4a4a4a;
-  }
-
-  :root[data-theme="dark"] .headerTitleGroup h2 {
-    color: #d1d1d1;
-  }
-
-  .cardContent {
-    padding: 16px 20px;
-  }
+@media (max-width: 530px) {
+  .cardHeader, .cardContent, .panelHeader { padding-inline: 10px; }
+  .cardHeader { min-height: 56px; gap: 8px; }
 }

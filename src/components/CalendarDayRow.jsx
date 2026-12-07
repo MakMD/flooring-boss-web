@@ -9,7 +9,7 @@ const mobileCarousel = "(max-width: 767px)";
 
 export default function CalendarDayRow({
   dateKey, items, today, showAll, summary, renderItem, overlay,
-  itemLabel = "проєкти", emptyText = "Немає проєктів за поточними фільтрами.",
+  edgeNavigation = false, stackOnMobile = false, datePattern = "EEEEEE, d", itemLabel = "проєкти", emptyText = "Немає проєктів за поточними фільтрами.",
 }) {
   const grid = useRef(null);
   const [manuallyExpanded, setManuallyExpanded] = useState(false);
@@ -58,13 +58,14 @@ export default function CalendarDayRow({
 
   const allVisible = !position.back && !position.next;
   return (
-    <section className={`${styles.dayRow} ${today ? styles.today : ""}`}
+    <section className={[styles.dayRow, today && styles.today, edgeNavigation && styles.edgeNavigation, stackOnMobile && styles.mobileStack,
+      edgeNavigation && [0, 6].includes(date.getDay()) && styles.weekend].filter(Boolean).join(" ")}
       aria-label={format(date, "EEEE, d MMMM yyyy", { locale: uk })}>
       <header className={styles.dayLabel}>
-        <h2><time dateTime={dateKey}>{format(date, "EEEEEE, d", { locale: uk })}</time></h2>
+        <h2><time dateTime={dateKey}>{format(date, datePattern, { locale: uk })}</time></h2>
         <span>{summary}</span>
         {today && <small>Сьогодні</small>}
-        {!expanded && items.length > 0 && <div className={`${styles.scrollControls} ${allVisible ? styles.allVisible : ""}`}>
+        {!edgeNavigation && !expanded && items.length > 0 && <div className={`${styles.scrollControls} ${allVisible ? styles.allVisible : ""}`}>
           <button type="button" aria-label={`Попередні ${itemLabel} ${dateKey}`}
             aria-controls={gridId} disabled={!position.back} onClick={() => scrollCards(-1)}><FaChevronLeft /></button>
           <span className={styles.desktopCardRange} aria-live="polite" aria-atomic="true">
@@ -81,18 +82,23 @@ export default function CalendarDayRow({
           {expanded ? "Згорнути" : "Усі картки (" + items.length + ")"}
         </button>}
       </header>
-      <div className={`${styles.dayBody} ${!expanded && position.next ? styles.hasMoreCards : ""}`}>
+      <div className={`${styles.dayBody} ${!edgeNavigation && !expanded && position.next ? styles.hasMoreCards : ""}`}>
         <div ref={grid} id={gridId} role="region" aria-label={itemLabel + " " + dateKey}
           className={`${styles.cardsGrid} ${expanded ? styles.expandedCards : ""} ${allVisible ? styles.allVisible : ""}`}
           tabIndex={items.length ? 0 : undefined} onKeyDown={event => {
-            if (!expanded && event.target === event.currentTarget && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
+            if (!expanded && !(stackOnMobile && window.matchMedia(mobileCarousel).matches) &&
+                event.target === event.currentTarget && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
               event.preventDefault();
               scrollCards(event.key === "ArrowLeft" ? -1 : 1);
             }
           }}>
           {items.map(renderItem)}
         </div>
-        {!expanded && position.next && <button type="button" className={styles.edgeNext}
+        {edgeNavigation && !expanded && position.back && <button type="button" className={`${styles.edgeArrow} ${styles.edgePrevious}`}
+          aria-label={`Попередні ${itemLabel} ${dateKey}`} aria-controls={gridId} onClick={() => scrollCards(-1)}><FaChevronLeft /></button>}
+        {edgeNavigation && !expanded && position.next && <button type="button" className={`${styles.edgeArrow} ${styles.edgeForward}`}
+          aria-label={`Наступні ${itemLabel} ${dateKey}`} aria-controls={gridId} onClick={() => scrollCards(1)}><FaChevronRight /></button>}
+        {!edgeNavigation && !expanded && position.next && <button type="button" className={styles.edgeNext}
           aria-label={`Гортати далі ${dateKey}`} onClick={() => scrollCards(1)}><FaChevronRight /></button>}
         {overlay}
         {!items.length && <p className={styles.empty}>{emptyText}</p>}

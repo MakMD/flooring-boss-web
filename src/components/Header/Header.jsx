@@ -28,11 +28,20 @@ const Header = () => {
   const [unreadCount, setUnreadCount] = useState(0);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const notifRef = useRef(null);
+  const menuRef = useRef(null);
+  const menuButtonRef = useRef(null);
+  const closeButtonRef = useRef(null);
+  const notifButtonRef = useRef(null);
 
-  const getLinkClass = (path) => {
-    return location.pathname.startsWith(path)
-      ? `${styles.navLink} ${styles.activeLink}`
-      : styles.navLink;
+  const navLinkProps = (path, related = []) => {
+    const currentPath = location.pathname;
+    const active = [path, ...related].some((prefix) =>
+      currentPath === prefix || currentPath.startsWith(prefix + "/"),
+    );
+    return {
+      className: active ? styles.navLink + " " + styles.activeLink : styles.navLink,
+      "aria-current": active ? (currentPath === path ? "page" : "location") : undefined,
+    };
   };
 
   const handleLogout = async () => {
@@ -44,13 +53,69 @@ const Header = () => {
   };
 
   const toggleMobileMenu = () => {
-    setIsMobileMenuOpen(!isMobileMenuOpen);
+    setIsMobileMenuOpen((open) => !open);
   };
 
   const closeMobileMenu = () => {
     setIsMobileMenuOpen(false);
     setIsNotifOpen(false);
   };
+
+  useEffect(() => {
+    setIsMobileMenuOpen(false);
+    setIsNotifOpen(false);
+  }, [location.key]);
+
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+
+    const narrow = window.matchMedia("(max-width: 992px)");
+    const activeMenu = menuRef.current;
+    const trigger = menuButtonRef.current;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeButtonRef.current?.focus();
+
+    const closeOnDesktop = (event) => {
+      if (!event.matches) closeMobileMenu();
+    };
+    const handleKeys = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeMobileMenu();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const buttons = activeMenu.querySelectorAll("a[href], button:not([disabled])");
+      const first = buttons[0];
+      const last = buttons[buttons.length - 1];
+      if (!activeMenu.contains(document.activeElement) ||
+          (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    };
+
+    narrow.addEventListener("change", closeOnDesktop);
+    document.addEventListener("keydown", handleKeys);
+    return () => {
+      narrow.removeEventListener("change", closeOnDesktop);
+      document.removeEventListener("keydown", handleKeys);
+      document.body.style.overflow = previousOverflow;
+      if (narrow.matches) trigger?.focus();
+    };
+  }, [isMobileMenuOpen]);
+
+  useEffect(() => {
+    if (!isNotifOpen || isMobileMenuOpen) return;
+    const closeOnEscape = (event) => {
+      if (event.key !== "Escape") return;
+      setIsNotifOpen(false);
+      notifButtonRef.current?.focus();
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [isNotifOpen, isMobileMenuOpen]);
 
   useEffect(() => {
     if (!user || userRole !== "admin") return;
@@ -156,7 +221,11 @@ const Header = () => {
       </Link>
 
       <button
+        type="button"
+        ref={menuButtonRef}
         className={styles.hamburgerButton}
+        aria-expanded={isMobileMenuOpen}
+        aria-controls="app-navigation"
         onClick={toggleMobileMenu}
         aria-label="Toggle mobile menu"
       >
@@ -164,20 +233,17 @@ const Header = () => {
       </button>
 
       <nav
+        id="app-navigation"
+        ref={menuRef}
+        aria-label="Основна навігація"
         className={`${styles.nav} ${isMobileMenuOpen ? styles.navMobileOpen : ""}`}
       >
         {isMobileMenuOpen && (
           <div className={styles.mobileMenuHeader}>
-            <span
-              style={{
-                fontWeight: "bold",
-                fontSize: "1.2rem",
-                color: "var(--color-text-primary)",
-              }}
-            >
-              Меню
-            </span>
+            <span className={styles.menuTitle}>Меню</span>
             <button
+              type="button"
+              ref={closeButtonRef}
               className={styles.closeButton}
               onClick={closeMobileMenu}
               aria-label="Close mobile menu"
@@ -192,7 +258,7 @@ const Header = () => {
           <>
             <Link
               to="/addresses"
-              className={getLinkClass("/addresses")}
+              {...navLinkProps("/addresses", ["/address"])}
               onClick={closeMobileMenu}
             >
               <FaProjectDiagram />
@@ -201,7 +267,7 @@ const Header = () => {
 
             <Link
               to="/calendar"
-              className={getLinkClass("/calendar")}
+              {...navLinkProps("/calendar")}
               onClick={closeMobileMenu}
             >
               <FaCalendarAlt />
@@ -210,7 +276,7 @@ const Header = () => {
 
             <Link
               to="/people"
-              className={getLinkClass("/people")}
+              {...navLinkProps("/people", ["/person", "/inactive-workers", "/worker-view"])}
               onClick={closeMobileMenu}
             >
               <FaUsers />
@@ -219,7 +285,7 @@ const Header = () => {
 
             <Link
               to="/store-invoices"
-              className={getLinkClass("/store-invoices")}
+              {...navLinkProps("/store-invoices")}
               onClick={closeMobileMenu}
             >
               <FaFileInvoice />
@@ -228,7 +294,7 @@ const Header = () => {
 
             <Link
               to="/builders"
-              className={getLinkClass("/builders")}
+              {...navLinkProps("/builders")}
               onClick={closeMobileMenu}
             >
               <FaBuilding />
@@ -237,7 +303,7 @@ const Header = () => {
 
             <Link
               to="/admin"
-              className={getLinkClass("/admin")}
+              {...navLinkProps("/admin")}
               onClick={closeMobileMenu}
             >
               <FaCog />
@@ -248,8 +314,7 @@ const Header = () => {
 
         {userRole === "worker" && (
           <div
-            className={styles.navLink}
-            style={{ cursor: "default", color: "var(--color-primary)" }}
+            className={styles.portalLabel}
           >
             Особистий кабінет
           </div>
@@ -259,8 +324,12 @@ const Header = () => {
           {userRole === "admin" && (
             <div className={styles.notifContainer} ref={notifRef}>
               <button
+                type="button"
+                ref={notifButtonRef}
                 className={styles.notifButton}
-                onClick={() => setIsNotifOpen(!isNotifOpen)}
+                aria-expanded={isNotifOpen}
+                aria-controls={isNotifOpen ? "header-notifications" : undefined}
+                onClick={() => setIsNotifOpen((open) => !open)}
                 aria-label="Notifications"
               >
                 <FaBell />
@@ -271,7 +340,7 @@ const Header = () => {
               </button>
 
               {isNotifOpen && (
-                <div className={styles.notifDropdown}>
+                <div className={styles.notifDropdown} id="header-notifications">
                   <div className={styles.notifHeader}>
                     <span className={styles.notifTitle}>Сповіщення</span>
                     {unreadCount > 0 && (
@@ -290,7 +359,8 @@ const Header = () => {
                       </div>
                     ) : (
                       notifications.map((n) => (
-                        <div
+                        <button
+                          type="button"
                           key={n.id}
                           className={`${styles.notifItem} ${
                             !n.is_read ? styles.notifUnread : ""
@@ -305,7 +375,7 @@ const Header = () => {
                               <span className={styles.unreadDot}></span>
                             )}
                           </div>
-                          <p className={styles.notifItemMessage}>{n.message}</p>
+                          <span className={styles.notifItemMessage}>{n.message}</span>
                           <span className={styles.notifItemDate}>
                             {new Date(n.created_at).toLocaleString("uk-UA", {
                               day: "numeric",
@@ -314,7 +384,7 @@ const Header = () => {
                               minute: "2-digit",
                             })}
                           </span>
-                        </div>
+                        </button>
                       ))
                     )}
                   </div>
@@ -331,11 +401,7 @@ const Header = () => {
         </div>
       </nav>
 
-      <div
-        className={styles.overlay}
-        onClick={closeMobileMenu}
-        style={{ display: isMobileMenuOpen ? "block" : "none" }}
-      ></div>
+      {isMobileMenuOpen && <div className={styles.overlay} onClick={closeMobileMenu} aria-hidden="true" />}
     </header>
   );
 };

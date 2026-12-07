@@ -1,5 +1,6 @@
 import { namedApiKey, publicApiKey } from "../_shared/apiKeys.ts";
 import type { ReadEnvironment } from "../_shared/apiKeys.ts";
+import { dispatchServiceSms, sendTwilioSms } from "./serviceSms.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -73,7 +74,7 @@ export async function handler(
     return respond(unavailable, 503);
   }
 
-  let payload: { personId?: unknown; address?: unknown; date?: unknown } | null;
+  let payload: { serviceId?: unknown; personId?: unknown; address?: unknown; date?: unknown } | null;
   try {
     payload = await req.json();
   } catch {
@@ -81,12 +82,17 @@ export async function handler(
   }
 
   const { personId, address, date } = payload ?? {};
-  const id = String(personId ?? "");
-  if (!/^[1-9]\d*$/.test(id) || typeof address !== "string" || !address.trim()) {
+  const isService = Object.hasOwn(payload ?? {}, "serviceId");
+  const id = String((isService ? payload?.serviceId : personId) ?? "");
+  if (isService && !/^[1-9]\d{0,18}$/.test(id)) {
+    return respond({ error: "Вкажіть сервісний виклик." }, 400);
+  }
+
+  if (!isService && (!/^[1-9]\d*$/.test(id) || typeof address !== "string" || !address.trim())) {
     return respond({ error: "Вкажіть працівника й адресу." }, 400);
   }
 
-  if (date) {
+  if (!isService && date) {
     if (typeof date !== "string" || !Number.isFinite(Date.parse(date))) {
       return respond({ error: "Некоректна дата роботи." }, 400);
     }
@@ -117,10 +123,20 @@ export async function handler(
     return respond({ error: "Ключі Twilio не налаштовані на сервері." }, 500);
   }
 
+  const provider = { accountSid, authToken, fromPhone };
+  const serverHeaders = new Headers({ apikey: serverKey });
+  if (!secretKey) serverHeaders.set("Authorization", `Bearer ${serverKey}`);
+
+  if (isService) {
+    try {
+      return respond(await dispatchServiceSms(url, serverHeaders, id, provider));
+    } catch {
+      return respond({ error: "Не вдалося підтвердити результат сервісного SMS." }, 502);
+    }
+  }
+
   try {
     const query = new URLSearchParams({ select: "phone,name", id: `eq.${id}` });
-    const serverHeaders = new Headers({ apikey: serverKey });
-    if (!secretKey) serverHeaders.set("Authorization", `Bearer ${serverKey}`);
 
     const personResponse = await fetch(`${url}/rest/v1/people?${query}`, {
       headers: serverHeaders,
@@ -135,15 +151,7 @@ export async function handler(
     }
 
     const message = `Привіт, ${person.name}!\nТебе призначено на новий об'єкт 🛠\n📍 Адреса: ${address}\n📅 Дата: ${date || "Не вказана"}\nЗайди у свій кабінет Flooring Boss для перегляду деталей.`;
-    const result = await fetch(
-      `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`,
-      {
-        method: "POST",
-        headers: { Authorization: `Basic ${btoa(`${accountSid}:${authToken}`)}` },
-        body: new URLSearchParams({ To: person.phone, From: fromPhone, Body: message }),
-        signal: AbortSignal.timeout(10_000),
-      },
-    );
+    const result = await sendTwilioSms(provider, person.phone, message);
     if (!result.ok) return respond({ error: "Помилка відправки через Twilio." }, 502);
 
     const { sid } = await result.json();

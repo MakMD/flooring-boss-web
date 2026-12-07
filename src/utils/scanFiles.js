@@ -5,6 +5,45 @@ const MAX_PAGE_BYTES = 8 * MIB;
 const MAX_TOTAL_BYTES = 24 * MIB;
 const MAX_PDF_BYTES = 24 * MIB;
 const PAGE_LONG_EDGE = 2500;
+const MAX_TEXT_HINT = 3200;
+
+export const scanFileAccept = "image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf";
+const photoExtensions = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+export function scanOriginalExtension(file) {
+  if (isPdf(file)) return "pdf";
+  if (Object.hasOwn(photoExtensions, file.type)) return photoExtensions[file.type];
+  if (file.type && file.type !== "application/octet-stream") return "";
+  const extension = /\.(jpe?g|png|webp)$/i.exec(file.name)?.[1]?.toLowerCase();
+  return extension === "jpeg" ? "jpg" : extension ?? "";
+}
+
+function formatPageText(items, viewport) {
+  const positioned = [];
+  for (const item of items) {
+    const text = typeof item.str === "string" ? item.str.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim() : "";
+    if (!text || !item.transform) continue;
+    const [x, y] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
+    if (x < 0 || y < 0 || x > viewport.width || y > viewport.height) continue;
+    positioned.push({ x, y, text });
+  }
+  positioned.sort((left, right) => left.y - right.y || left.x - right.x);
+  const lines = [];
+  for (const item of positioned) {
+    if (!lines.length || item.y - lines.at(-1)[0].y > 2) lines.push([]);
+    lines.at(-1).push(item);
+  }
+  return lines.map(line => line.sort((left, right) => left.x - right.x).map(item => item.text).join("  "))
+    .join("\n").slice(0, MAX_TEXT_HINT);
+}
+
+async function pdfTextHint(page, viewport) {
+  try {
+    return formatPageText((await page.getTextContent()).items, viewport);
+  } catch {
+    return "";
+  }
+}
 
 const isPdf = file => file.type === "application/pdf" || /\.pdf$/i.test(file.name);
 let pdfEngine;
@@ -49,10 +88,11 @@ async function renderPdf(file, remainingPages, addPage) {
     const stem = file.name.replace(/\.pdf$/i, "");
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
       let page;
-      let blob;
+      let blob, textHint;
       try {
         page = await pdf.getPage(pageNumber);
         const original = page.getViewport({ scale: 1 });
+        textHint = await pdfTextHint(page, original);
         const scale = PAGE_LONG_EDGE / Math.max(original.width, original.height);
         const viewport = page.getViewport({ scale });
         canvas.width = Math.ceil(viewport.width);
@@ -65,7 +105,7 @@ async function renderPdf(file, remainingPages, addPage) {
       } finally {
         page?.cleanup();
       }
-      addPage(new File([blob], stem + "-page-" + pageNumber + ".jpg", { type: "image/jpeg" }));
+      addPage(new File([blob], stem + "-page-" + pageNumber + ".jpg", { type: "image/jpeg" }), textHint);
     }
   } finally {
     canvas.width = canvas.height = 0;
@@ -75,8 +115,9 @@ async function renderPdf(file, remainingPages, addPage) {
 
 export async function prepareScanFiles(files) {
   const pages = [];
+  const pageTextHints = [];
   let totalBytes = 0;
-  const addPage = page => {
+  const addPage = (page, textHint = "") => {
     if (pages.length >= MAX_PAGES) {
       throw new Error("За раз можна сканувати до 10 сторінок PDF і фото разом.");
     }
@@ -88,13 +129,17 @@ export async function prepareScanFiles(files) {
       throw new Error("Підготовлені сторінки разом перевищують 24 МіБ.");
     }
     pages.push(page);
+    pageTextHints.push(textHint);
   };
 
   for (const file of files) {
     if (isPdf(file)) await renderPdf(file, MAX_PAGES - pages.length, addPage);
-    else addPage(file);
+    else {
+      await validateScanPhoto(file);
+      addPage(file);
+    }
   }
-  return pages;
+  return { pages, pageTextHints };
 }
 
 export function scanPageBase64(file) {
@@ -104,4 +149,16 @@ export function scanPageBase64(file) {
     reader.onerror = () => reject(new Error("Не вдалося прочитати " + file.name));
     reader.readAsDataURL(file);
   });
+}
+
+async function validateScanPhoto(file) {
+  const extension = scanOriginalExtension(file);
+  const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const starts = (bytes, offset = 0) => bytes.every((byte, index) => header[offset + index] === byte);
+  const actual = starts([255, 216, 255]) ? "jpg"
+    : starts([137, 80, 78, 71, 13, 10, 26, 10]) ? "png"
+      : starts([82, 73, 70, 70]) && starts([87, 69, 66, 80], 8) ? "webp" : "";
+  if (!extension || actual !== extension) {
+    throw new Error("Непідтримуваний формат «" + file.name + "». Виберіть JPEG, PNG, WebP або PDF.");
+  }
 }

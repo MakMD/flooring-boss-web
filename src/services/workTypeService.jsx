@@ -52,10 +52,11 @@ const findOrCreateInvoiceTable = async (personId, date) => {
   return newTable;
 };
 
-async function syncWorkInvoice(work) {
+async function syncWorkInvoice(work, { skipUnpricedInvoice = false } = {}) {
   const { data: existing, error: lookupError } = await supabase.from("invoices")
     .select("id").eq("work_type_id", work.id).maybeSingle();
   if (lookupError) throw lookupError;
+  if (skipUnpricedInvoice && work.payment_amount == null && !existing) return;
 
   if (!work.person_id) {
     if (existing) {
@@ -108,10 +109,9 @@ export const addWorkTypeAndInvoice = async (workTypeData, onWorkSaved) => {
   return newWorkType;
 };
 
-export const updateWorkTypeAndInvoice = async (workType, onWorkSaved, { syncInvoice = true } = {}) => {
-  const { data: saved, error: workTypeError } = await supabase
-    .from("work_types")
-    .update({
+export const updateWorkTypeAndInvoice = async (workType, onWorkSaved, { syncInvoice = true, skipUnpricedInvoice = false, assignUnassigned = false } = {}) => {
+  const query = supabase.from("work_types")
+    .update(assignUnassigned ? { person_id: workType.person_id } : {
       work_type_template_id: workType.work_type_template_id,
       ...(Object.hasOwn(workType, "custom_name") ? { custom_name: workType.custom_name } : {}),
       notes: workType.notes,
@@ -121,7 +121,10 @@ export const updateWorkTypeAndInvoice = async (workType, onWorkSaved, { syncInvo
         date: workType.date || null,
       } : {}),
     })
-    .eq("id", workType.id).select("id").maybeSingle();
+    .eq("id", workType.id);
+  const { data: saved, error: workTypeError } = await (assignUnassigned
+    ? query.is("person_id", null).select("id, address_id, person_id, payment_amount, date")
+    : query.select("id")).maybeSingle();
 
   if (workTypeError || !saved) {
     toast.error(workTypeError?.message || "Work update could not be confirmed.");
@@ -131,7 +134,7 @@ export const updateWorkTypeAndInvoice = async (workType, onWorkSaved, { syncInvo
   onWorkSaved?.();
   if (!syncInvoice) return true;
   try {
-    await syncWorkInvoice(workType);
+    await syncWorkInvoice(assignUnassigned ? saved : workType, { skipUnpricedInvoice });
     return true;
   } catch {
     return false;

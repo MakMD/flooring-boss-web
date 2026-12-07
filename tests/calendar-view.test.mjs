@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calendarDays, calgaryToday, calendarWorkers, calendarSummary, calendarAddress, filterCalendarEvents } from '../src/utils/calendarView.js';
+import { calendarDays, calgaryToday, calendarWorkers, calendarSummary, calendarAddress, filterCalendarEvents, calendarOrderNumber, calendarOrderDate, calendarProjectsOnDay } from '../src/utils/calendarView.js';
 const key = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 test('Address presentation preserves units and ambiguous tails', () => {
   assert.deepEqual(calendarAddress('Unit 10, 7381 May Common NW, Edmonton AB'), {street:'Unit 10, 7381 May Common NW',city:'Edmonton AB'});
@@ -50,4 +50,20 @@ test('Existing project-type, address/builder/WO search and combined filters are 
   assert.equal(filterCalendarEvents(events, { ...filters, selectedStore: 'Other' }).length, 0);
   assert.equal(filterCalendarEvents(events, { ...filters, selectedBuilder: 'Other' }).length, 0);
   assert.deepEqual(filterCalendarEvents(events, { ...filters, projectTab: 'Service' }).map(e => e.id), [2]);
+});
+
+test('A linked service is searchable by its original order but scheduled on the service day', () => {
+  const service = {
+    id: 17, project_type: 'Service', address: 'QA Avenue', date: '2026-12-10',
+    service_time: '10:00:00', source_address_id: 11, source_work_order_number: 'QA-SOURCE-119',
+    source_order_date: '2026-12-04', work_types: [],
+  };
+  const filters = { projectTab: 'Service', searchQuery: 'source-119',
+    selectedBuilder: 'All', selectedStore: 'All', selectedStatus: 'All' };
+  assert.equal(calendarOrderNumber(service), 'QA-SOURCE-119');
+  assert.equal(calendarOrderDate(service), '2026-12-04');
+  assert.deepEqual(filterCalendarEvents([service], filters), [service]);
+  assert.equal(calendarProjectsOnDay([service], service.source_order_date).length, 0);
+  assert.equal(calendarProjectsOnDay([service], service.date)[0].id, 17);
+  assert.equal(calendarOrderDate({ date: service.date }), service.date);
 });

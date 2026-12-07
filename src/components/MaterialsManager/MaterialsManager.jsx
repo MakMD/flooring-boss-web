@@ -7,7 +7,7 @@ import { useAdminLists } from "../../hooks/useAdminLists";
 import { FaPlus, FaTrash } from "react-icons/fa";
 import styles from "./MaterialsManager.module.css";
 
-const MaterialsManager = ({ addressId }) => {
+const MaterialsManager = ({ addressId, readOnly = false }) => {
   const [attachedMaterials, setAttachedMaterials] = useState([]);
   const [newMaterial, setNewMaterial] = useState({
     material_id: "",
@@ -15,7 +15,7 @@ const MaterialsManager = ({ addressId }) => {
   });
   const [loading, setLoading] = useState(true);
   const { materials: allMaterials, loading: materialsLoading } =
-    useAdminLists("materials");
+    useAdminLists(...(readOnly ? [] : ["materials"]));
 
   const fetchAttachedMaterials = useCallback(async () => {
     setLoading(true);
@@ -90,7 +90,7 @@ const MaterialsManager = ({ addressId }) => {
 
   return (
     <div className={styles.container}>
-      <div className={styles.addForm}>
+      {!readOnly && <div className={styles.addForm}>
         <select
           name="material_id"
           value={newMaterial.material_id}
@@ -115,7 +115,7 @@ const MaterialsManager = ({ addressId }) => {
         <button onClick={handleAddMaterial} className={styles.addButton}>
           <FaPlus />
         </button>
-      </div>
+      </div>}
 
       {attachedMaterials.length > 0 ? (
         <ul className={styles.materialList}>
@@ -124,12 +124,12 @@ const MaterialsManager = ({ addressId }) => {
               <span>{item.materials.name}</span>
               <div className={styles.quantityControls}>
                 <span>Qty: {item.quantity}</span>
-                <button
+                {!readOnly && <button
                   onClick={() => handleDeleteMaterial(item.id)}
                   className={styles.deleteButton}
                 >
                   <FaTrash />
-                </button>
+                </button>}
               </div>
             </li>
           ))}

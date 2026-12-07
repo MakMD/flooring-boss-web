@@ -21,8 +21,8 @@ function WorkerCalendarCard({ task, teammates, onOpen }) {
   const statusStyle = ready ? calendar.statusReady :
     task.status === "Not Finished" ? calendar.statusUnfinished : calendar.statusProgress;
   return (
-    <article className={`${calendar.card} ${styles.workerCard} ${ready ? calendar.ready :
-      task.status === "In Process" ? calendar.inProgress : ""}`}>
+    <article className={`${calendar.card} ${styles.workerCard}`}
+      data-work-state={ready ? "ready" : task.status === "Not Finished" ? "unfinished" : "assigned"}>
       <button type="button" className={`${calendar.cardLink} ${styles.cardButton}`}
         aria-label={task.task_name + ", " + task.address}
         aria-describedby={teammates?.length ? teamId : undefined} onClick={onOpen}>
@@ -118,15 +118,6 @@ export default function WorkerCalendar({ date, today, tasks, loading, viewMode, 
               <FaSearch /><span>Пошук</span>
               {search.trim() && <span title={search} className={calendar.searchActive} aria-label="Пошук застосовано">●</span>}
             </button>
-            <label id={searchId} className={`${calendar.searchContainer} ${searchOpen ? `${calendar.searchOpen} ${styles.searchField}` : ""}`}>
-              <FaSearch /><input ref={searchInput} aria-label="Пошук за адресою або роботою"
-                placeholder="Адреса або робота…" value={search}
-                onChange={event => setSearch(event.target.value)} onKeyDown={event => {
-                  if (event.key !== "Escape") return;
-                  setSearchOpen(false);
-                  searchToggle.current?.focus();
-                }} />
-            </label>
             <div className={`${calendar.projectTabs} ${styles.statusFilters}`} role="group" aria-label="Статус роботи">
               {[
                 ["all", "Усі", scheduled.length],
@@ -138,15 +129,30 @@ export default function WorkerCalendar({ date, today, tasks, loading, viewMode, 
                 </button>
               ))}
             </div>
+            <div id={searchId} className={styles.searchField} hidden={!searchOpen}>
+              <FaSearch aria-hidden="true" />
+              <input ref={searchInput} aria-label="Пошук за адресою або роботою"
+                placeholder="Адреса або робота…" value={search}
+                onChange={event => setSearch(event.target.value)} onKeyDown={event => {
+                  if (event.key !== "Escape") return;
+                  setSearchOpen(false);
+                  searchToggle.current?.focus();
+                }} />
+              {search && <button type="button" className={styles.clearSearch} aria-label="Очистити пошук"
+                onClick={() => {
+                  setSearch("");
+                  searchInput.current?.focus();
+                }}>×</button>}
+            </div>
           </div>
         </div>
       </div>
       {loading ? <p className={calendar.loadingText}>Завантаження робіт…</p> :
-        <div className={`${calendar.weekRows} ${styles.days}`}>
+        <div className={`${calendar.weekRows} ${styles.days}`} data-view={viewMode}>
           {days.map(day => {
             const items = shown.filter(task => workerTaskOnDay(task, day));
             return <CalendarDayRow key={day} dateKey={day} items={items}
-              today={day === today} showAll={viewMode === "day"} itemLabel="роботи"
+              today={day === today} showAll={viewMode === "day"} stackOnMobile datePattern="EEEEEE, d MMM" itemLabel="роботи"
               summary={"Робіт: " + items.length} emptyText="Немає робіт на цю дату."
               renderItem={task => <WorkerCalendarCard key={task.id} task={task}
                 teammates={teams.get(day + "/" + task.id)}

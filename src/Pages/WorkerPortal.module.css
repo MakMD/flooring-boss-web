@@ -33,30 +33,80 @@
 }
 
 .adminBanner {
-  background-color: #b02a48;
-  color: white;
-  padding: 10px 20px;
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  font-weight: 600;
-  font-size: 0.95rem;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  border-radius: var(--border-radius-lg) var(--border-radius-lg) 0 0;
+  background: var(--color-secondary);
+  color: var(--color-text-light);
 }
 
-.adminBannerBtn {
-  background-color: rgba(255, 255, 255, 0.2);
-  border: none;
-  color: white;
-  padding: 6px 12px;
-  border-radius: 6px;
+.adminIdentity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.adminIdentity > div { min-width: 0; overflow-wrap: anywhere; }
+.adminIdentity p {
+  margin: 0 0 2px;
+  color: var(--color-primary);
+  font-size: .8rem;
+}
+.adminIdentity strong { font: 750 1.15rem/1.35 var(--font-heading); }
+.adminAvatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border: 1px solid currentColor;
+  border-radius: var(--border-radius-md);
+  color: var(--color-primary);
+  font-weight: 700;
+}
+
+.adminBannerBtn, .adminNoteSave {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 7px 12px;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--border-radius-md);
+  color: var(--color-primary);
+  font: 650 .85rem var(--font-main);
+  text-decoration: none;
   cursor: pointer;
-  font-weight: bold;
-  transition: background 0.2s;
 }
+.adminBannerBtn:hover { background: var(--color-secondary-hover); }
 
-.adminBannerBtn:hover {
-  background-color: rgba(255, 255, 255, 0.3);
+.adminNote {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-md);
+  background: var(--color-background);
 }
+.adminNote label { margin: 0; color: var(--color-text-primary); }
+.adminNote .textarea {
+  min-height: 80px;
+  border-color: var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+}
+.adminNoteSave {
+  justify-self: start;
+  background: var(--color-primary);
+  color: var(--color-secondary);
+}
+.adminNoteSave:hover { background: var(--color-primary-hover); }
 
 /* --- ВЕРХНІЙ ЗАГОЛОВОК --- */
 .topHeader {
@@ -142,8 +192,8 @@
   padding: clamp(12px, 2.5vw, 20px);
   border: 1px solid var(--color-border);
   border-inline-start: 4px solid var(--color-primary);
-  border-radius: 10px;
-  background: var(--color-background);
+  border-radius: var(--border-radius-lg);
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface));
 }
 
 .titleRow {
@@ -155,11 +205,9 @@
 }
 
 .detailTitle {
-  font-size: 1.3rem;
-  font-weight: 700;
+  font: 750 clamp(1.1rem, 3vw, 1.35rem)/1.35 var(--font-heading);
   color: var(--color-text-primary);
   margin: 0;
-  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
@@ -945,8 +993,34 @@ details[open] > .referenceSummary > svg:last-child {
 }
 
 .taskName {
-  font-weight: 700;
+  margin: 0 0 8px;
+  font: 750 1rem/1.35 var(--font-heading);
   overflow-wrap: anywhere;
+}
+.dailyReportJump {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 7px 12px;
+  border: 1px solid var(--color-primary-hover);
+  border-radius: var(--border-radius-md);
+  background: var(--color-primary);
+  color: var(--color-secondary);
+  font: 700 .9rem var(--font-main);
+  cursor: pointer;
+}
+.dailyReportJump:hover { background: var(--color-primary-hover); }
+.dailyReportJump:focus-visible, .dailyReportTarget:focus-visible {
+  outline: 2px solid var(--color-primary-hover);
+  outline-offset: 2px;
+}
+.dailyReportTarget { scroll-margin-top: calc(84px + env(safe-area-inset-top, 0px)); }
+@media (max-width: 530px) {
+  .projectDetail { padding: 12px; }
+  .dailyReportJump { width: 100%; }
 }
 
 .workNotes {
@@ -1044,4 +1118,87 @@ details[open] > .referenceSummary > svg:last-child {
   margin: 6px 0 0;
   color: var(--color-text-secondary);
   font-size: .9rem;
+}
+
+.portalWrapper:has(> .adminPreview) {
+  min-height: 0;
+  padding: 16px;
+  background: var(--color-background);
+}
+
+.portalContainer.adminPreview {
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  max-width: 1200px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-lg);
+  background: var(--color-background);
+  box-shadow: var(--shadow-sm);
+}
+
+.adminPreview .topHeader {
+  padding: 12px 16px;
+  border-color: var(--color-border);
+  background: var(--color-surface);
+}
+.adminPreview .pageTitle {
+  color: var(--color-text-primary);
+  font: 750 1.1rem var(--font-heading);
+}
+.adminPreview .contentArea { padding: 12px; overflow: visible; }
+.adminPreview .bottomNav {
+  position: static;
+  display: flex;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: auto;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 0;
+  background: var(--color-surface);
+}
+.adminPreview .navItem {
+  position: relative;
+  display: inline-flex;
+  flex: 0 1 auto;
+  flex-direction: row;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: var(--border-radius-md);
+  color: var(--color-text-secondary);
+  font: 650 .85rem var(--font-main);
+}
+.adminPreview .navItem:hover,.adminPreview .activeNav {
+  background: color-mix(in srgb, var(--color-primary) 24%, var(--color-surface));
+  color: var(--color-text-primary);
+}
+.adminPreview .navItem svg { width: 15px; height: 15px; }
+.adminPreview .badge { position: static; }
+.adminPreview :is(.navItem, .adminBannerBtn, .adminNoteSave):focus-visible {
+  outline: 2px solid var(--color-primary-hover);
+  outline-offset: 2px;
+}
+.adminPreview .projectDetail {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+}
+.adminPreview .workInstruction {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 7%, var(--color-surface));
+}
+.adminPreview .workInstruction :is(h3, .instructionIcon, .taskName, .workNotes) {
+  color: var(--color-text-primary);
+}
+
+@media (max-width: 530px) {
+  .portalWrapper:has(> .adminPreview) { padding: 8px 0; }
+  .adminPreview .contentArea { padding: 8px; }
+  .adminPreview .bottomNav { padding-inline: 8px; }
+  .adminPreview .navItem { flex: 1 1 auto; padding-inline: 6px; }
 }

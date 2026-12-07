@@ -13,6 +13,7 @@ const AdminListManager = ({ tableName, itemName }) => {
   const [items, setItems] = useState([]);
   const [newItemName, setNewItemName] = useState("");
   const [loading, setLoading] = useState(true);
+  const [adding, setAdding] = useState(false);
 
   const fetchItems = useCallback(async () => {
     setLoading(true);
@@ -29,7 +30,7 @@ const AdminListManager = ({ tableName, itemName }) => {
       toast.error(`Failed to fetch ${itemName}s.`);
       console.error(error);
     } else {
-      setItems(data);
+      setItems(data ?? []);
     }
     setLoading(false);
   }, [tableName, itemName, isWorkTypes]);
@@ -38,23 +39,30 @@ const AdminListManager = ({ tableName, itemName }) => {
     fetchItems();
   }, [fetchItems]);
 
-  const handleAddItem = async () => {
+  const handleAddItem = async (event) => {
+    event.preventDefault();
+    if (adding) return;
     if (newItemName.trim() === "") {
       toast.error("Name cannot be empty.");
       return;
     }
-    const { error } = await supabase
-      .from(tableName)
-      .insert({ name: newItemName.trim() });
+    setAdding(true);
+    try {
+      const { error } = await supabase
+        .from(tableName)
+        .insert({ name: newItemName.trim() });
 
-    if (error) {
-      toast.error(`Failed to add ${itemName}: ${error.message}`);
-    } else {
-      toast.success(
-        `${itemName.charAt(0).toUpperCase() + itemName.slice(1)} added!`,
-      );
-      setNewItemName("");
-      fetchItems();
+      if (error) {
+        toast.error(`Failed to add ${itemName}: ${error.message}`);
+      } else {
+        toast.success(
+          `${itemName.charAt(0).toUpperCase() + itemName.slice(1)} added!`,
+        );
+        setNewItemName("");
+        fetchItems();
+      }
+    } finally {
+      setAdding(false);
     }
   };
 
@@ -101,21 +109,22 @@ const AdminListManager = ({ tableName, itemName }) => {
         aria-pressed={showArchived} onClick={() => setShowArchived(value => !value)}>
         {showArchived ? "Show active work types" : "Show archived work types"}
       </button>}
-      {(!isWorkTypes || !showArchived) && <div className={styles.addForm}>
+      {(!isWorkTypes || !showArchived) && <form className={styles.addForm} onSubmit={handleAddItem}>
         <input
           type="text"
           value={newItemName}
           onChange={(e) => setNewItemName(e.target.value)}
-          placeholder={`Add new ${itemName}...`}
+          aria-label={`Name for new ${itemName}`}
+          placeholder={`Add new ${itemName}…`}
           className={styles.inputField}
         />
-        <button onClick={handleAddItem} className={styles.addButton}>
-          <FaPlus /> Add
+        <button type="submit" className={styles.addButton} disabled={adding}>
+          <FaPlus aria-hidden="true" /> Add
         </button>
-      </div>}
+      </form>}
 
       {loading ? (
-        <p className={styles.loadingText}>Loading...</p>
+        <p className={styles.loadingText} role="status">Loading…</p>
       ) : (
         <ul className={styles.list}>
           {visibleItems.map((item) => (
@@ -125,9 +134,10 @@ const AdminListManager = ({ tableName, itemName }) => {
                 type="button"
                 disabled={isWorkTypes && !archiveSupported}
                 onClick={() => isWorkTypes ? changeArchiveStatus(item) : handleDeleteItem(item.id)}
-                className={commonStyles.buttonIcon}
+                className={`${styles.itemAction} ${!isWorkTypes ? styles.deleteAction : ""}`}
+                aria-label={`${isWorkTypes ? (showArchived ? "Restore" : "Archive") : "Delete"} ${item.name}`}
               >
-                {isWorkTypes ? (showArchived ? "Restore" : "Archive") : <FaTrash />}
+                {isWorkTypes ? (showArchived ? "Restore" : "Archive") : <FaTrash aria-hidden="true" />}
               </button>
             </li>
           ))}

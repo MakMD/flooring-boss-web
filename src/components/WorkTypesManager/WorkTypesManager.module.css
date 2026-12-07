@@ -316,10 +316,117 @@
 .createTemplateOption:hover, .createTemplateOption:focus-visible { border-color: #c39848; }
 
 .crewEditor { padding: 8px 12px; }
+.workActions { display: flex; justify-content: space-between; gap: 6px; align-items: stretch; }
+.crewEditor .workActions > button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 5px 9px;
+  font-size: .9rem;
+  white-space: normal;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+.workActions + fieldset { margin: 8px 0 0; }
 .crewEditor fieldset { min-width: 0; border: 1px solid var(--color-border, #9995); border-radius: 8px; }
 .crewRow { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-block: 8px; }
 .crewRow label { display: grid; gap: 4px; max-width: 100%; }
 .crewEditor button, .crewRow input, .crewRow select {
   min-height: 38px; max-width: 100%; padding: 4px 8px; color: inherit;
   background: transparent; border: 1px solid var(--color-border, #9998); border-radius: 6px;
+}
+
+.serviceDialog {
+  box-sizing: border-box;
+  width: min(460px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  padding: 20px;
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+.serviceDialog::backdrop { background: #0007; }
+.serviceDialog h3 { margin: 0; }
+.serviceSource { margin: 8px 0 16px; overflow-wrap: anywhere; }
+.serviceDialog fieldset {
+  display: grid;
+  gap: 12px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.serviceDialog label { display: grid; gap: 5px; min-width: 0; font-weight: 600; }
+.serviceDialog select, .serviceDialog input, .serviceDialog textarea, .serviceActions button {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+}
+.serviceDialog input, .serviceDialog select, .serviceDialog textarea { width: 100%; background: transparent; }
+.serviceDateTime { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 12px; }
+.serviceActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.serviceActions button { width: auto; cursor: pointer; }
+.serviceActions button[type="button"] { background: transparent; }
+.serviceActions button:disabled { cursor: default; opacity: 0.65; }
+.serviceError { color: #b02a37; }
+
+.serviceRow { display: flex; justify-content: flex-end; margin: 8px 12px 0; }
+.createServiceButton, .crewEditor .createServiceButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 5px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.createServiceButton:hover, .createServiceButton:focus-visible { border-color: var(--color-primary); }
+.createServiceButton svg { flex: none; }
+.serviceAvailability { margin: 0 0 12px; }
+.serviceDialog .serviceSmsOption { display: flex; align-items: center; gap: 8px; }
+.serviceDialog .serviceSmsOption input { width: 16px; min-height: 0; height: 16px; }
+
+.quickAssignments { display: grid; gap: 8px; }
+.quickAssignments > p { margin: 0; color: var(--color-text-secondary); }
+.quickAssignmentRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 8px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-md);
+}
+.quickAssignmentRow label {
+  grid-column: 1 / -1;
+  color: var(--color-text-primary);
+  font-size: .9rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.quickAssignmentRow select { width: 100%; min-width: 0; min-height: 44px; }
+.quickAssignButton {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--border-radius-md);
+  background: var(--color-primary);
+  color: #24211a;
+  font: 700 .85rem var(--font-main);
+  cursor: pointer;
+}
+.quickAssignButton:disabled { opacity: .55; cursor: default; }
+@media (max-width: 360px) {
+  .quickAssignmentRow { grid-template-columns: minmax(0, 1fr); }
 }

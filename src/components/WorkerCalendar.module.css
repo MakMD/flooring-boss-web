@@ -1,7 +1,7 @@
 .workerCalendar {
-  --worker-toolbar: #262525;
-  --worker-gold: #d9b469;
-  --worker-focus: #9d7432;
+  --worker-toolbar: var(--color-secondary);
+  --worker-gold: var(--color-primary);
+  --worker-focus: var(--color-primary-hover);
   min-width: 0;
   padding: 0 6px 12px;
 }
@@ -57,9 +57,8 @@
 
 .toolbar .filters {
   grid-area: filters;
-  position: relative;
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;
   width: auto;
@@ -76,9 +75,51 @@
   padding-inline: 10px;
 }
 
-.toolbar .searchField {
-  inset: calc(100% + 5px) auto auto 8px;
-  width: min(440px, calc(100% - 16px));
+.toolbar .searchField:not([hidden]) {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-inline-start: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-background);
+  color: var(--color-text-primary);
+}
+
+.searchField > svg {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+.searchField > input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: max(1rem, 16px);
+}
+
+.toolbar .searchField .clearSearch {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.toolbar .searchField .clearSearch:hover {
+  background: var(--color-surface);
+  color: var(--color-text-primary);
 }
 
 .toolbar .statusFilters {
@@ -119,6 +160,7 @@
 
 .days > section > header h2 {
   font-size: 1rem;
+  text-transform: none;
 }
 
 .days > section > header > span {
@@ -160,8 +202,13 @@
 }
 
 .workerCalendar .workerCard {
+  min-width: 0;
   min-height: 92px;
+  background: var(--color-surface);
+  border-inline-start-color: #6587a9;
 }
+.workerCalendar .workerCard[data-work-state="ready"] { border-inline-start-color: #43a563; }
+.workerCalendar .workerCard[data-work-state="unfinished"] { border-inline-start-color: var(--color-danger); }
 
 .workerCard .address {
   padding-right: 0;
@@ -170,8 +217,8 @@
 
 .workerCard .workName {
   color: var(--color-text-primary);
-  font-size: .82rem;
-  font-weight: 500;
+  font-size: .9rem;
+  font-weight: 650;
 }
 
 .cardButton {
@@ -283,13 +330,23 @@
   .days > section:not(:has(article)) > header {
     border-radius: 9px 0 0 9px;
   }
+  .days > section:not(:has(article)) > header > span { display: none; }
+
+  .days[data-view="day"] > section:has(article) > header {
+    display: flex;
+    flex-flow: row wrap;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 4px 10px;
+  }
+  .days > section > div > [role="region"] { gap: 6px; }
 
   .days > section:not(:has(article)) > div {
     border-inline-start: 1px solid var(--color-border);
   }
 }
 .crewNames {
-  color: #4f4533;
+  color: var(--color-text-secondary);
   font-size: .8125rem;
   line-height: 1.35;
   overflow-wrap: anywhere;

@@ -1,4 +1,3 @@
-// src/Pages/BuildersListPage.jsx
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "../supabaseClient";
 import {
@@ -8,7 +7,6 @@ import {
   FaTimes,
   FaBuilding,
   FaCamera,
-  FaInfoCircle,
 } from "react-icons/fa";
 import SkeletonLoader from "../components/SkeletonLoader/SkeletonLoader";
 import EmptyState from "../components/EmptyState/EmptyState";
@@ -16,14 +14,34 @@ import commonStyles from "../styles/common.module.css";
 import styles from "./BuildersListPage.module.css";
 import toast from "react-hot-toast";
 
+function BuilderDialog({ className, titleId, label, onClose, closeOnBackdrop = false, children }) {
+  const dialogRef = useRef(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const opener = document.activeElement;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+
+  return (
+    <dialog ref={dialogRef} className={className} aria-labelledby={titleId} aria-label={label}
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      onClick={closeOnBackdrop ? event => { if (event.target === event.currentTarget) onClose(); } : undefined}>
+      {children}
+    </dialog>
+  );
+}
+
 const BuildersListPage = () => {
   const [builders, setBuilders] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Стейти модалок
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
-  const [previewBuilder, setPreviewBuilder] = useState(null); // Модалка прев'ю
+  const [previewBuilder, setPreviewBuilder] = useState(null);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -63,8 +81,7 @@ const BuildersListPage = () => {
     setIsModalOpen(true);
   };
 
-  const openEditModal = (e, builder) => {
-    e.stopPropagation(); // Запобігаємо відкриттю прев'ю
+  const openEditModal = (builder) => {
     setEditingId(builder.id);
     setFormData({
       name: builder.name || "",
@@ -155,8 +172,7 @@ const BuildersListPage = () => {
     }
   };
 
-  const handleDelete = async (e, id, name) => {
-    e.stopPropagation(); // Запобігаємо відкриттю прев'ю
+  const handleDelete = async (id, name) => {
     if (!window.confirm(`Ви впевнені, що хочете видалити білдера "${name}"?`))
       return;
 
@@ -181,7 +197,7 @@ const BuildersListPage = () => {
           onClick={openAddModal}
           className={`${commonStyles.buttonPrimary} ${styles.addBtn}`}
         >
-          <FaPlus /> <span className={styles.addBtnText}>Додати</span>
+          <FaPlus aria-hidden="true" /> Додати
         </button>
       </div>
 
@@ -193,49 +209,33 @@ const BuildersListPage = () => {
         ) : builders.length > 0 ? (
           <div className={styles.listContainer}>
             {builders.map((builder) => (
-              <div
-                key={builder.id}
-                className={styles.listItem}
-                onClick={() => setPreviewBuilder(builder)} // Відкриваємо прев'ю по кліку на рядок
-              >
-                <div className={styles.itemMain}>
-                  <div className={styles.builderNameRow}>
-                    <FaBuilding className={styles.builderIcon} />
-                    <span className={styles.builderName}>{builder.name}</span>
-                  </div>
-
-                  {builder.instructions || builder.instruction_image_url ? (
-                    <span
-                      className={`${styles.statusBadge} ${styles.hasInstructions}`}
-                    >
-                      Є інструкції
+              <article key={builder.id} className={styles.listItem}>
+                <button type="button" className={styles.itemMain} onClick={() => setPreviewBuilder(builder)}>
+                  <span className={styles.builderIcon}><FaBuilding aria-hidden="true" /></span>
+                  <span className={styles.builderDetails}>
+                    <strong className={styles.builderName}>{builder.name}</strong>
+                    <span className={`${styles.statusBadge} ${builder.instructions || builder.instruction_image_url ? styles.hasInstructions : ""}`}>
+                      {builder.instructions || builder.instruction_image_url ? "Є інструкції" : "Без інструкцій"}
                     </span>
-                  ) : (
-                    <span
-                      className={`${styles.statusBadge} ${styles.noInstructions}`}
-                    >
-                      Немає
-                    </span>
-                  )}
-                </div>
+                  </span>
+                </button>
 
                 <div className={styles.actionsCell}>
                   <button
-                    onClick={(e) => openEditModal(e, builder)}
+                    type="button"
+                    onClick={() => openEditModal(builder)}
+                    aria-label={`Редагувати: ${builder.name}`}
                     className={`${styles.actionBtn} ${styles.editBtn}`}
                     title="Редагувати"
                   >
-                    <FaEdit size={16} />
+                    <FaEdit size={16} aria-hidden="true" />
                   </button>
-                  <button
-                    onClick={(e) => handleDelete(e, builder.id, builder.name)}
-                    className={`${styles.actionBtn} ${styles.deleteBtn}`}
-                    title="Видалити"
-                  >
-                    <FaTrash size={16} />
+                  <button type="button" onClick={() => handleDelete(builder.id, builder.name)}
+                    aria-label={`Видалити: ${builder.name}`} className={`${styles.actionBtn} ${styles.deleteBtn}`} title="Видалити">
+                    <FaTrash size={16} aria-hidden="true" />
                   </button>
                 </div>
-              </div>
+              </article>
             ))}
           </div>
         ) : (
@@ -245,21 +245,23 @@ const BuildersListPage = () => {
 
       {/* МОДАЛКА РЕДАГУВАННЯ / ДОДАВАННЯ */}
       {isModalOpen && (
-        <div className={styles.modalOverlay}>
-          <div className={styles.modalContent}>
+        <BuilderDialog className={styles.modalContent} titleId="builder-form-title"
+          onClose={() => { if (!isUploading) closeModal(); }}>
             <div className={styles.modalHeader}>
-              <h2>{editingId ? "Редагувати білдера" : "Новий білдер"}</h2>
-              <button onClick={closeModal} className={styles.closeButton}>
-                <FaTimes />
+              <h2 id="builder-form-title">{editingId ? "Редагувати білдера" : "Новий білдер"}</h2>
+              <button type="button" onClick={closeModal} className={styles.closeButton}
+                aria-label="Закрити" disabled={isUploading}>
+                <FaTimes aria-hidden="true" />
               </button>
             </div>
 
-            <form onSubmit={handleSave}>
+            <form className={styles.editorForm} onSubmit={handleSave}>
               <div className={styles.formGroup}>
                 <div className={styles.inputWrapper}>
-                  <label>Назва білдера *</label>
+                  <label htmlFor="builder-name">Назва білдера *</label>
                   <input
                     type="text"
+                    id="builder-name"
                     required
                     value={formData.name}
                     onChange={(e) =>
@@ -271,26 +273,13 @@ const BuildersListPage = () => {
                 </div>
 
                 <div className={styles.inputWrapper}>
-                  <label>
-                    <FaBuilding
-                      style={{
-                        color: "var(--color-primary)",
-                        marginRight: "6px",
-                      }}
-                    />
-                    Текстові інструкції (опціонально)
-                  </label>
-                  <p
-                    style={{
-                      fontSize: "0.85rem",
-                      color: "var(--color-text-secondary)",
-                      marginBottom: "8px",
-                    }}
-                  >
+                  <label htmlFor="builder-instructions">Текстові інструкції (опціонально)</label>
+                  <p>
                     Цей текст автоматично з’являтиметься в мобільному кабінеті
                     працівника для всіх об’єктів цього білдера.
                   </p>
                   <textarea
+                    id="builder-instructions"
                     value={formData.instructions}
                     onChange={(e) =>
                       setFormData({ ...formData, instructions: e.target.value })
@@ -301,22 +290,8 @@ const BuildersListPage = () => {
                 </div>
 
                 <div className={styles.inputWrapper}>
-                  <label>
-                    <FaCamera
-                      style={{
-                        color: "var(--color-primary)",
-                        marginRight: "6px",
-                      }}
-                    />
-                    Фото-інструкція (опціонально)
-                  </label>
-                  <p
-                    style={{
-                      fontSize: "0.85rem",
-                      color: "var(--color-text-secondary)",
-                      marginBottom: "8px",
-                    }}
-                  >
+                  <strong>Фото-інструкція (опціонально)</strong>
+                  <p>
                     Додайте фото (наприклад, розташування сміттєвого контейнера
                     чи lockbox).
                   </p>
@@ -324,14 +299,10 @@ const BuildersListPage = () => {
                   <div className={styles.uploadSection}>
                     {formData.instruction_image_url ? (
                       <div className={styles.imagePreviewContainer}>
-                        <img
-                          src={formData.instruction_image_url}
-                          alt="Instruction preview"
-                          className={styles.instructionImage}
-                          onClick={() =>
-                            setLightboxImage(formData.instruction_image_url)
-                          }
-                        />
+                        <button type="button" className={styles.imageButton} aria-label="Збільшити фото інструкції"
+                          onClick={() => setLightboxImage(formData.instruction_image_url)}>
+                          <img src={formData.instruction_image_url} alt="" className={styles.instructionImage} />
+                        </button>
                         <button
                           type="button"
                           className={styles.removeImageBtn}
@@ -382,102 +353,53 @@ const BuildersListPage = () => {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </BuilderDialog>
       )}
 
       {/* МОДАЛКА ПОПЕРЕДНЬОГО ПЕРЕГЛЯДУ (PREVIEW ДЛЯ АДМІНА) */}
       {previewBuilder && (
-        <div
-          className={styles.modalOverlay}
-          onClick={() => setPreviewBuilder(null)}
-        >
-          <div
-            className={`${styles.modalContent} ${styles.previewContent}`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className={styles.modalHeader}>
-              <h2>Попередній перегляд (Worker)</h2>
-              <button
-                onClick={() => setPreviewBuilder(null)}
-                className={styles.closeButton}
-              >
-                <FaTimes />
-              </button>
+        <BuilderDialog className={styles.modalContent} titleId="builder-preview-title"
+          onClose={() => setPreviewBuilder(null)} closeOnBackdrop>
+          <div className={styles.modalHeader}>
+            <div className={styles.previewHeading}>
+              <span>Інструкції для працівника</span>
+              <h2 id="builder-preview-title">{previewBuilder.name}</h2>
             </div>
-
-            <div className={styles.previewBody}>
-              {previewBuilder.instructions ||
-              previewBuilder.instruction_image_url ? (
-                <div className={styles.previewCard}>
-                  <div className={styles.previewTitle}>
-                    <FaInfoCircle /> Інструкція від забудовника (
-                    {previewBuilder.name})
-                  </div>
-
-                  {previewBuilder.instructions && (
-                    <div className={styles.previewText}>
-                      {previewBuilder.instructions}
-                    </div>
-                  )}
-
-                  {previewBuilder.instruction_image_url && (
-                    <div
-                      className={styles.imagePreviewContainer}
-                      style={{ marginTop: "10px" }}
-                    >
-                      <img
-                        src={previewBuilder.instruction_image_url}
-                        alt="Instruction"
-                        className={styles.instructionImage}
-                        onClick={() =>
-                          setLightboxImage(previewBuilder.instruction_image_url)
-                        }
-                      />
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <EmptyState
-                  message={`Для білдера "${previewBuilder.name}" немає спеціальних інструкцій.`}
-                />
-              )}
-            </div>
-
-            <div className={styles.modalFooter}>
-              <button
-                onClick={() => setPreviewBuilder(null)}
-                className={commonStyles.buttonPrimary}
-              >
-                Зрозуміло
-              </button>
-            </div>
+            <button type="button" onClick={() => setPreviewBuilder(null)}
+              className={styles.closeButton} aria-label="Закрити"><FaTimes aria-hidden="true" /></button>
           </div>
-        </div>
+
+          <div className={styles.previewBody}>
+            {previewBuilder.instructions || previewBuilder.instruction_image_url ? (
+              <>
+                {previewBuilder.instructions && <p className={styles.previewText}>{previewBuilder.instructions}</p>}
+                {previewBuilder.instruction_image_url && (
+                  <div className={styles.imagePreviewContainer}>
+                    <button type="button" className={styles.imageButton} aria-label="Збільшити фото інструкції"
+                      onClick={() => setLightboxImage(previewBuilder.instruction_image_url)}>
+                      <img src={previewBuilder.instruction_image_url} alt="" className={styles.instructionImage} />
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <EmptyState message="Для цього білдера ще немає інструкцій." />
+            )}
+          </div>
+
+          <div className={styles.modalFooter}>
+            <button type="button" onClick={() => setPreviewBuilder(null)} className={commonStyles.buttonPrimary}>Закрити</button>
+          </div>
+        </BuilderDialog>
       )}
 
-      {/* ЛАЙТБОКС */}
       {lightboxImage && (
-        <div
-          className={styles.lightboxOverlay}
-          onClick={() => setLightboxImage(null)}
-        >
-          <button
-            className={styles.lightboxCloseBtn}
-            onClick={(e) => {
-              e.stopPropagation();
-              setLightboxImage(null);
-            }}
-          >
-            <FaTimes />
-          </button>
-          <img
-            src={lightboxImage}
-            alt="Full screen"
-            className={styles.lightboxImage}
-            onClick={(e) => e.stopPropagation()} // Забороняємо закриття при кліку на саме фото
-          />
-        </div>
+        <BuilderDialog className={styles.lightboxOverlay} label="Фото інструкції"
+          onClose={() => setLightboxImage(null)} closeOnBackdrop>
+          <button type="button" className={styles.lightboxCloseBtn}
+            onClick={() => setLightboxImage(null)} aria-label="Закрити фото"><FaTimes aria-hidden="true" /></button>
+          <img src={lightboxImage} alt="Фото інструкції білдера" className={styles.lightboxImage} />
+        </BuilderDialog>
       )}
     </div>
   );

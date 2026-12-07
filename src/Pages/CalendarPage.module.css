@@ -12,7 +12,7 @@
 .pageHeading { margin: 4px 0 20px; }
 .pageHeading h1 { margin: 0 0 4px; font-size: clamp(26px, 3vw, 36px); letter-spacing: -.04em; }
 .pageHeading p { margin: 0; color: var(--color-text-secondary); }
-.navbar { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; padding: 12px; background: #292929; color: #f3e1ba; border-radius: 10px; }
+.navbar { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; padding: 12px; background: var(--color-secondary); color: #f3e1ba; border-radius: var(--border-radius-lg); }
 .navGroup, .viewControls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .iconBtn, .textBtn, .datePickerBtn { font: inherit; cursor: pointer; min-height: 44px; border: 1px solid #b89450; border-radius: 7px; background: transparent; color: #edd59e; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px; }
 .iconBtn { width: 44px; flex-shrink: 0; }
@@ -293,7 +293,6 @@
  .navbar .summaryBadges { margin-right: auto; }
 }
 @media (max-width: 767px) {
- .stickyControls { position: relative; top: auto; }
  .navbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "dates dates" "filters filters" "extras view" "summary summary"; }
  .navbar .navGroup { grid-area: dates; grid-template-columns: 44px minmax(0, 1fr) 44px; }
  .navbar .navGroup > .iconBtn:last-child { grid-column: 3; min-height: 44px; height: 44px; }
@@ -349,12 +348,14 @@
 .cardsGrid.expandedCards {
   grid-auto-flow: row;
   grid-auto-columns: auto;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  align-items: start;
   overflow: visible;
   scroll-snap-type: none;
   gap: 8px;
 }
-.dayAllocation, .inlineAddress { scroll-margin-top: calc(var(--calendar-header-height, 0px) + 84px); }
+.expandedCards .card { min-height: 0; }
+.dayAllocation, .inlineAddress { scroll-margin-top: calc(var(--calendar-header-height, 0px) + var(--calendar-toolbar-height, 72px) + 8px); }
 .dayJobsHeader h2 { margin: 0; font-size: 1rem; }
 .dayDisclosure {
   display: flex;
@@ -373,29 +374,46 @@
 .dayDisclosure[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
 .dayDisclosure:hover > svg:last-child { color: var(--color-text-primary); }
 .dayDisclosure:focus-visible { outline-offset: -3px; }
-.dayJobsToggle { padding-inline: 4px; border-radius: 6px; }
+.dayJobsToggle {
+  padding-inline: 6px;
+  border-radius: var(--border-radius-md);
+  font: 750 1rem var(--font-heading);
+}
+.dayJobsToggle > svg:first-child { color: var(--color-primary-hover); }
+.dayJobsToggle:hover { background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface)); }
 .dayAllocation {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(340px, 42%, 720px);
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 28%, 400px);
+  grid-template-areas: "unassigned people";
   align-items: start;
   gap: 14px;
   margin-top: 14px;
 }
-.dayPeople {
+@media (min-width: 768px) {
+  .dayAllocation:has(.inlineAddress) {
+    grid-template-areas: "unassigned people" "address people";
+  }
+  .dayAllocation:has(.inlineAddress) .dayPeople {
+    position: sticky;
+    top: calc(var(--calendar-header-height, 0px) + var(--calendar-toolbar-height, 72px) + 8px);
+  }
+}
+.dayPeople, .dayUnassigned {
   min-width: 0;
   border: 1px solid var(--color-border);
-  border-radius: 12px;
+  border-radius: var(--border-radius-lg);
   background: var(--color-surface);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
-.dayPeopleHeader {
+.dayPeople { grid-area: people; }
+.dayPeopleHeader, .dayUnassignedHeader {
   width: 100%;
   gap: 12px;
   min-height: 64px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--color-border);
-  background: color-mix(in srgb, #4684ba 8%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-primary) 15%, var(--color-surface));
 }
 .dayPeopleHeader > svg:last-child { margin-inline-start: auto; }
 .dayPeopleIcon {
@@ -405,10 +423,14 @@
   height: 36px;
   flex: none;
   border-radius: 9px;
-  background: color-mix(in srgb, #4684ba 20%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-primary) 28%, var(--color-surface));
   color: var(--color-text-primary);
 }
-.dayPeople h2 { margin: 0; font-size: 1rem; }
+.dayPeople h2, .dayUnassigned h2 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1rem;
+}
 .dayPeopleScope { display: block; margin-top: 3px; color: var(--color-text-secondary); font-size: .82rem; font-weight: 400; }
 .dayPeopleMessage { margin: 0; padding: 10px 12px; color: var(--color-text-secondary); font-size: .85rem; }
 .dayPeopleList {
@@ -465,13 +487,13 @@
   cursor: pointer;
 }
 .dayPeopleToggle:hover, .dayPeopleToggle[aria-expanded="true"] {
-  background: color-mix(in srgb, #4684ba 10%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface));
 }
 .dayPeopleChevron { color: var(--color-text-secondary); font-size: .65rem; }
 .dayPeopleToggle[aria-expanded="true"] .dayPeopleChevron { transform: rotate(180deg); }
 .dayPeople ul.dayPeoplePreview {
   padding: 0 16px 10px;
-  background: color-mix(in srgb, #4684ba 10%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface));
 }
 .dayPeoplePreview:not([hidden]) { display: grid; gap: 4px; }
 .dayPeoplePreview a {
@@ -497,12 +519,35 @@
 .dayPeopleCount {
   padding: 3px 8px;
   border-radius: 12px;
-  background: color-mix(in srgb, #4684ba 17%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-primary) 24%, var(--color-surface));
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .dayPeopleEmpty { color: var(--color-text-secondary); }
 .dayJobs { min-width: 0; }
+.dayJobs .dayRow { grid-template-columns: minmax(0, 1fr); border-radius: var(--border-radius-lg); }
+.dayJobs .dayLabel {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: var(--border-radius-lg) var(--border-radius-lg) 0 0;
+}
+.dayJobs .dayLabel h2 { font: 750 1rem var(--font-heading); }
+.dayJobs .dayLabel > span { color: var(--color-text-secondary); }
+.dayJobs .today .dayLabel {
+  background: color-mix(in srgb, var(--color-primary) 18%, var(--color-surface));
+  color: var(--color-text-primary);
+}
+.dayJobs :is(.dayLabel small, .dayLabel > span) { font-size: .82rem; }
+.dayJobs .dayLabel small {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 26%, var(--color-surface));
+}
 .dayJobsHeader {
   display: flex;
   align-items: center;
@@ -513,8 +558,8 @@
 }
 .dayJobsActions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
 .projectTabs .daySummaryButton {
-  background: color-mix(in srgb, #dfb458 20%, var(--color-surface));
-  border-color: #b89551;
+  background: color-mix(in srgb, var(--color-primary) 20%, var(--color-surface));
+  border-color: var(--color-primary-hover);
   font-weight: 600;
 }
 .dayAllocationJump {
@@ -527,30 +572,17 @@
   text-underline-offset: 3px;
 }
 .dayUnassigned {
-  min-width: 0;
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-sm);
-  overflow: hidden;
+  grid-area: unassigned;
+  container: unassigned / inline-size;
 }
-.dayUnassigned h2 { margin: 0; font-size: 1rem; }
-.dayUnassignedHeader {
-  width: 100%;
-  gap: 12px;
-  min-height: 64px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--color-border);
-  background: color-mix(in srgb, #dfb458 15%, var(--color-surface));
-  overflow-wrap: anywhere;
-}
+.dayUnassignedHeader { overflow-wrap: anywhere; }
 .dayUnassignedHeader > svg:first-child {
   width: 36px;
   height: 36px;
   padding: 9px;
   flex: none;
   border-radius: 9px;
-  background: color-mix(in srgb, #dfb458 28%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-primary) 28%, var(--color-surface));
 }
 .dayWorkerCount {
   flex: none;
@@ -561,7 +593,7 @@
   font-variant-numeric: tabular-nums;
 }
 .dayUnassigned > div > p { margin: 0; padding: 10px; color: var(--color-text-secondary); font-size: .85rem; }
-.dayUnassignedProjects { container-type: inline-size; display: grid; gap: 8px; padding: 8px; }
+.dayUnassignedProjects { display: grid; align-items: start; gap: 8px; padding: 8px; }
 .dayUnassignedProject { min-width: 0; border: 1px solid var(--color-border); border-radius: 8px; }
 .dayUnassignedProjectHeading {
   display: flex;
@@ -583,8 +615,8 @@
   margin: 0;
   padding: 3px 5px;
 }
-@container (min-width: 640px) {
-  .dayUnassignedProject ul:has(> li + li) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container unassigned (min-width: 660px) {
+  .dayUnassignedProjects { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .dayUnassigned li button {
   display: grid;
@@ -613,15 +645,26 @@
 .printSheet { display: none; }
 
 @media (max-width: 767px) {
-  .dayAllocation { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .dayAllocation {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "unassigned" "people";
+    gap: 10px;
+  }
+  .dayAllocation:has(.inlineAddress) { grid-template-areas: "unassigned" "people" "address"; }
   .dayPeopleList { max-height: 23rem; }
   .dayPeopleHeader, .dayUnassignedHeader { min-height: 56px; padding: 8px 12px; }
   .dayPeopleRow, .dayPeopleToggle, .dayPeopleGroup h3 { padding-inline: 12px; }
   .dayUnassigned li button { min-height: 44px; }
   .dayPeople ul.dayPeoplePreview { padding-inline: 12px; }
   .cardsGrid.expandedCards { grid-template-columns: minmax(0, 1fr); }
-  .dayAllocation, .inlineAddress { scroll-margin-top: calc(var(--calendar-header-height, 0px) + 12px); }
   .expandDay { min-height: 44px; }
+  .dayJobsActions { display: contents; }
+  .dayJobsActions > .projectTabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .dayJobsActions .daySummaryButton { grid-column: 1 / -1; }
 }
 
 @page calendar-day-summary {
@@ -749,7 +792,7 @@
   font-size: 11pt;
   break-after: avoid;
 }
-.printSummaryDate { margin-top: 2mm; color: #4d5b6a; font-size: 9pt; }
+.printSummaryDate { color: #4d5b6a; font-size: 9pt; font-weight: 400; }
 .printSummaryContent .printFilters { margin: 1.4mm 0 0; color: #4d5b6a; font-size: 9pt; }
 .printSummaryContent ul { list-style: none; margin: 0; padding: 0; }
 .printProjects { display: grid; gap: 1.4mm; }
@@ -848,31 +891,38 @@
   text-underline-offset: 3px;
 }
 
-.cardLink[aria-current="true"] {
-  outline: 3px solid #c39848;
-  outline-offset: -3px;
-  background: color-mix(in srgb, #d7aa51 15%, transparent);
+.card:has(> .cardLink[aria-current="true"]) {
+  border-block-color: var(--color-primary-hover);
+  border-inline-end-color: var(--color-primary-hover);
+}
+.cardLink[aria-current="true"]:focus-visible { outline: none; }
+.cardLink[aria-current="true"]:focus-visible .cardAddress {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .openAddressLabel {
   align-self: flex-start;
   padding: 3px 8px;
   border-radius: 6px;
-  background: #f7e6bb;
-  color: #4c350c;
+  background: color-mix(in srgb, var(--color-primary) 32%, var(--color-surface));
+  color: var(--color-text-primary);
   font-size: 12px;
   font-weight: 700;
 }
 .inlineAddress {
+  grid-area: address;
   min-width: 0;
-  margin-top: 12px;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 12px;
 }
 .inlineAddress .inlineNavigation {
+  gap: 6px;
   padding: 8px;
   margin-bottom: 0;
   border-bottom: 1px solid var(--color-border);
+  border-radius: var(--border-radius-lg) var(--border-radius-lg) 0 0;
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface));
 }
 .inlineNavigation { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .inlineNavigation button, .previewActions > button {
@@ -885,7 +935,6 @@
   cursor: pointer;
 }
 
-.inlineAddress .inlineNavigation { gap: 6px; background: var(--color-background); border-radius: 12px 12px 0 0; }
 .inlineNavigation button { font: inherit; font-size: .8rem; }
 .inlineNavigation button:last-child { margin-left: auto; }
 .inlineNavigation button:not(:disabled):hover { border-color: var(--color-primary); }
@@ -893,4 +942,117 @@
   .inlineAddress .inlineNavigation { display: grid; grid-template-columns: 1fr 1fr auto; }
   .inlineNavigation button { min-width: 0; padding-inline: 6px; line-height: 1.3; }
   .inlineNavigation button:last-child { margin-left: 0; }
+}
+
+/* Admin calendar week navigation and project assignment states. */
+.calendarContainer .navbar .filterBar { background: var(--color-secondary); border-color: #ffffff24; }
+.calendarContainer .navbar :is(.navGroup, .dateExtras, .viewControls, .filterBar, .projectTabs) > button,
+.calendarContainer .navbar .datePickerBtn {
+  border-color: #ffffff38;
+  background: color-mix(in srgb, var(--color-text-light) 8%, var(--color-secondary));
+  color: var(--color-text-light);
+}
+.calendarContainer .navbar :is(.navGroup, .dateExtras, .viewControls, .filterBar, .projectTabs) > button:hover:not(:disabled),
+.calendarContainer .navbar .datePickerBtn:hover { border-color: #ffffff8c; }
+.calendarContainer .navbar :is(.viewControls, .filterBar, .projectTabs) > button[aria-pressed="true"] {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: #24211a;
+}
+.calendarContainer .navbar :is(.searchToggle, .filterToggle)[aria-expanded="true"] {
+  outline: 2px solid #ffffff8c;
+  outline-offset: -2px;
+}
+.calendarContainer .navbar .searchActive { color: var(--color-text-light); }
+
+.edgeNavigation.weekend:not(.today) .dayLabel { background: var(--color-background); }
+.edgeNavigation.today .dayLabel {
+  background: color-mix(in srgb, var(--color-primary) 34%, var(--color-surface));
+  color: var(--color-text-primary);
+}
+.edgeArrow {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+.edgeArrow:hover { border-color: var(--color-primary-hover); }
+.edgePrevious { inset-inline-start: 3px; }
+.edgeForward { inset-inline-end: 3px; }
+.edgeNavigation .cardsGrid:not(.expandedCards):not(.allVisible) { scrollbar-width: thin; }
+.edgeNavigation .cardsGrid:not(.expandedCards):not(.allVisible)::-webkit-scrollbar { display: block; }
+
+.calendarProjectCard { background: var(--color-surface); }
+.calendarProjectCard[data-assignment-status="unassigned"] { border-inline-start-color: var(--color-primary); }
+.calendarProjectCard[data-assignment-status="assigned"] { border-inline-start-color: #6587a9; }
+.calendarProjectCard[data-assignment-status="ready"] { border-inline-start-color: #43a563; }
+.assignmentBadge, .assignmentBadgeButton {
+  align-self: flex-start;
+  margin: 0 11px 9px;
+  padding: 5px 9px;
+}
+.assignmentBadgeButton { border: 1px solid transparent; cursor: pointer; }
+.assignmentBadgeButton:hover { border-color: var(--color-primary-hover); }
+
+.quickAssignmentDialog {
+  box-sizing: border-box;
+  width: min(560px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-md);
+}
+.quickAssignmentDialog[open] { display: flex; flex-direction: column; }
+.quickAssignmentDialog::backdrop { background: #0008; }
+.quickAssignmentHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex: none;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-primary) 16%, var(--color-surface));
+}
+.quickAssignmentHeader h2 { margin: 0; font: 750 1.1rem var(--font-heading); }
+.quickAssignmentHeader p { margin: 4px 0 0; font-size: .9rem; overflow-wrap: anywhere; }
+.quickAssignmentClose {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-md);
+  background: var(--color-surface);
+  color: inherit;
+  font-size: 1.4rem;
+  cursor: pointer;
+}
+.quickAssignmentBody { min-height: 0; padding: 12px 14px; overflow: auto; }
+
+@media (max-width: 767px) {
+  .mobileStack .cardsGrid {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+    scroll-snap-type: none;
+  }
+  .mobileStack :is(.scrollControls, .expandDay, .edgeNext) { display: none; }
+  .mobileStack .hasMoreCards::after { display: none; }
 }

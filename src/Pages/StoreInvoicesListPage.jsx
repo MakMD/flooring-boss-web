@@ -1,18 +1,16 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { supabase } from "../supabaseClient";
-import { FaStore, FaArrowLeft } from "react-icons/fa";
+import { FaStore } from "react-icons/fa";
 import { MdOutlineChevronRight } from "react-icons/md";
 import SkeletonLoader from "../components/SkeletonLoader/SkeletonLoader";
 import EmptyState from "../components/EmptyState/EmptyState";
-import commonStyles from "../styles/common.module.css";
 import styles from "./StoreInvoicesListPage.module.css";
 import toast from "react-hot-toast";
 
 const StoreInvoicesListPage = () => {
   const [stores, setStores] = useState([]);
   const [loading, setLoading] = useState(true);
-  const navigate = useNavigate();
 
   useEffect(() => {
     const fetchStores = async () => {
@@ -37,17 +35,9 @@ const StoreInvoicesListPage = () => {
   return (
     <div className={styles.pageContainer}>
       <div className={styles.mobileLayout}>
-        <div className={styles.header}>
-          <button
-            className={commonStyles.buttonSecondary}
-            onClick={() => navigate(-1)}
-            style={{ border: "none" }}
-          >
-            <FaArrowLeft /> Back
-          </button>
+        <header className={styles.header}>
           <h1 className={styles.pageTitle}>Store Invoices</h1>
-          <div style={{ width: "80px" }}></div> {/* Placeholder для балансу */}
-        </div>
+        </header>
 
         <div className={styles.content}>
           {loading ? (
@@ -57,19 +47,11 @@ const StoreInvoicesListPage = () => {
           ) : stores.length > 0 ? (
             <div className={styles.cardsList}>
               {stores.map((store) => (
-                <div
-                  key={store.id}
-                  className={styles.card}
-                  onClick={() => navigate(`/store-invoices/${store.id}`)}
-                >
-                  <div className={styles.cardContent}>
-                    <div className={styles.cardTitle}>
-                      <FaStore className={styles.iconGold} />
-                      {store.name}
-                    </div>
-                  </div>
-                  <MdOutlineChevronRight className={styles.chevronIcon} />
-                </div>
+                <Link key={store.id} className={styles.card} to={`/store-invoices/${store.id}`}>
+                  <span className={styles.iconGold}><FaStore aria-hidden="true" /></span>
+                  <strong className={styles.cardTitle}>{store.name}</strong>
+                  <MdOutlineChevronRight className={styles.chevronIcon} aria-hidden="true" />
+                </Link>
               ))}
             </div>
           ) : (

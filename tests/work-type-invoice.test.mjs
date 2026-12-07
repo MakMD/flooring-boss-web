@@ -126,3 +126,43 @@ test("enabling crews still permits a legacy save when the job has no crew", asyn
   assert.equal(await api.updateWorkTypeAndInvoice({ ...work, person_id: null }), true);
   api.done();
 });
+
+test("saving an unpriced linked service preserves the assignment without adding an invoice", async () => {
+  const api = setup([
+    ["work_types", "update", { data: { id: 1 } }, ({ payload }) => {
+      assert.equal(payload.person_id, 3);
+      assert.equal(payload.payment_amount, null);
+    }],
+    missingInvoice,
+  ]);
+  assert.equal(await api.updateWorkTypeAndInvoice({ ...work, payment_amount: null },
+    undefined, { skipUnpricedInvoice: true }), true);
+  api.done();
+});
+
+test("quick assignment updates only the worker and syncs the invoice from the confirmed work", async () => {
+  const saved = { ...work, date: "2026-11-25", payment_amount: 250 };
+  const api = setup([
+    ["work_types", "update", { data: saved }, ({ filters, payload }) => {
+      assert.equal(filters.id, 1);
+      assert.equal(filters.person_id, null);
+      assert.equal(Object.keys(payload).join(","), "person_id");
+      assert.equal(payload.person_id, 3);
+    }],
+    missingInvoice, address, invoiceTable,
+    ["invoices", "insert", { data: { id: 34 } }, ({ payload }) => {
+      assert.equal(payload.date, "2026-11-25");
+      assert.equal(payload.total_income, 250);
+    }],
+  ]);
+  assert.equal(await api.updateWorkTypeAndInvoice(work, undefined, { assignUnassigned: true }), true);
+  api.done();
+});
+
+test("quick assignment leaves a work already claimed by another user and its invoice alone", async () => {
+  const api = setup([["work_types", "update", { data: null }, ({ filters }) => {
+    assert.equal(filters.person_id, null);
+  }]]);
+  assert.equal(await api.updateWorkTypeAndInvoice(work, () => assert.fail("Unexpected save"), { assignUnassigned: true }), false);
+  api.done();
+});

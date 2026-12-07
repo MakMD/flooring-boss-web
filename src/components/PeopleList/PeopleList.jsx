@@ -1,6 +1,5 @@
-// src/components/PeopleList/PeopleList.jsx
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { FaUser, FaPhone, FaSyncAlt, FaEye } from "react-icons/fa";
 import { MdOutlineChevronRight } from "react-icons/md";
 import styles from "./PeopleList.module.css";
@@ -12,7 +11,6 @@ const PeopleList = ({
   onUpdatePersonName,
   onUpdatePersonPhone,
 }) => {
-  const navigate = useNavigate();
   const [editedNames, setEditedNames] = useState({});
   const [editedPhones, setEditedPhones] = useState({});
 
@@ -61,14 +59,6 @@ const PeopleList = ({
     [people, editedPhones, onUpdatePersonPhone],
   );
 
-  const handlePersonClick = useCallback(
-    (personId) => {
-      if (isEditing) return;
-      navigate(`/person/${personId}`);
-    },
-    [isEditing, navigate],
-  );
-
   return (
     <div className={styles.peopleListContainer}>
       <div className={styles.cardsList}>
@@ -77,89 +67,70 @@ const PeopleList = ({
             <div
               key={person.id}
               className={`${styles.card} ${isEditing ? styles.editing : ""}`}
-              onClick={() => handlePersonClick(person.id)}
             >
-              <div className={styles.cardContent}>
-                {isEditing ? (
-                  <div className={styles.editForm}>
-                    <input
-                      type="text"
-                      value={editedNames[person.id] || ""}
-                      className={styles.editInput}
-                      onChange={(e) =>
-                        handleNameChange(person.id, e.target.value)
-                      }
-                      onBlur={() => handleNameSave(person.id)}
-                      onClick={(e) => e.stopPropagation()}
-                      placeholder="Name"
-                    />
-                    <input
-                      type="tel"
-                      value={editedPhones[person.id] || ""}
-                      className={styles.editInput}
-                      onChange={(e) =>
-                        handlePhoneChange(person.id, e.target.value)
-                      }
-                      onBlur={() => handlePhoneSave(person.id)}
-                      onClick={(e) => e.stopPropagation()}
-                      placeholder="Phone number"
-                    />
-                    <button
-                      className={styles.toggleStatusButton}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleStatus(person.id, person.status);
-                      }}
-                    >
-                      <FaSyncAlt />{" "}
-                      {person.status === "active"
-                        ? "Set Inactive"
-                        : "Set Active"}
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <div className={styles.cardHeader}>
-                      <div className={styles.cardTitle}>
-                        <FaUser className={styles.iconGold} />
-                        {person.name}
-                      </div>
-
-                      <div className={styles.headerBadges}>
-                        <span
-                          className={`${styles.statusBadge} ${
-                            person.status === "active"
-                              ? styles.active
-                              : styles.inactive
-                          }`}
-                        >
-                          {person.status}
+              {isEditing ? (
+                <div className={styles.editForm}>
+                  <input
+                    type="text"
+                    value={editedNames[person.id] || ""}
+                    className={styles.editInput}
+                    onChange={(e) =>
+                      handleNameChange(person.id, e.target.value)
+                    }
+                    onBlur={() => handleNameSave(person.id)}
+                    aria-label="Name"
+                    placeholder="Name"
+                  />
+                  <input
+                    type="tel"
+                    value={editedPhones[person.id] || ""}
+                    className={styles.editInput}
+                    onChange={(e) =>
+                      handlePhoneChange(person.id, e.target.value)
+                    }
+                    onBlur={() => handlePhoneSave(person.id)}
+                    aria-label="Phone number"
+                    placeholder="Phone number"
+                  />
+                  <button
+                    className={styles.toggleStatusButton}
+                    type="button"
+                    onClick={() => onToggleStatus(person.id, person.status)}
+                  >
+                    <FaSyncAlt />{" "}
+                    {person.status === "active"
+                      ? "Set Inactive"
+                      : "Set Active"}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <Link to={`/person/${person.id}`} className={styles.profileLink}>
+                    <span className={styles.iconGold}><FaUser aria-hidden="true" /></span>
+                    <span className={styles.personDetails}>
+                      <strong className={styles.cardTitle}>{person.name}</strong>
+                      {person.phone && (
+                        <span className={styles.cardSubtitle}>
+                          <FaPhone aria-hidden="true" />
+                          {person.phone}
                         </span>
-
-                        {/* КНОПКА КАБІНЕТУ */}
-                        <button
-                          className={styles.viewAsButton}
-                          onClick={(e) => {
-                            e.stopPropagation(); // щоб не відкривалася загальна сторінка Person
-                            navigate(`/worker-view/${person.id}`);
-                          }}
-                          title="Відкрити кабінет працівника"
-                        >
-                          <FaEye /> Кабінет
-                        </button>
-                      </div>
-                    </div>
-                    {person.phone && (
-                      <div className={styles.cardSubtitle}>
-                        <FaPhone className={styles.iconSmall} />
-                        {person.phone}
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-              {!isEditing && (
-                <MdOutlineChevronRight className={styles.chevronIcon} />
+                      )}
+                    </span>
+                    <MdOutlineChevronRight className={styles.chevronIcon} aria-hidden="true" />
+                  </Link>
+                  <div className={styles.headerBadges}>
+                    <span className={`${styles.statusBadge} ${person.status === "active" ? styles.active : styles.inactive}`}>
+                      {person.status}
+                    </span>
+                    <Link
+                      to={`/worker-view/${person.id}`}
+                      className={styles.viewAsButton}
+                      aria-label={`Кабінет: ${person.name}`}
+                    >
+                      <FaEye aria-hidden="true" /> Кабінет
+                    </Link>
+                  </div>
+                </>
               )}
             </div>
           ))

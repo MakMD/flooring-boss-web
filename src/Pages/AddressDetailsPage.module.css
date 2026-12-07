@@ -29,6 +29,7 @@
 }
 
 .pageTitle {
+  font-family: var(--font-heading);
   font-size: 1.5rem;
   font-weight: 700;
   color: var(--color-text-primary);
@@ -58,10 +59,55 @@
   align-items: start;
 }
 
-@media (min-width: 992px) {
-  .detailsGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.projectMain {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.pageContainer .pageTitle {
+  flex: 1 1 200px;
+  min-width: 0;
+  text-align: start;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.projectMain > .detailCard { min-width: 0; }
+.projectMain .fullWidthSection { padding: 0; min-width: 0; }
+.projectMain .workCard > h3 {
+  padding-inline-start: 9px;
+  border-inline-start: 3px solid var(--color-primary);
+}
+.cardContentWrapper.overviewInfo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  align-items: start;
+  gap: 5px 12px;
+  padding: 8px 12px 10px;
+}
+.overviewInfo .detailItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  align-items: start;
+  gap: 3px;
+  padding: 5px 8px 6px;
+  border-inline-start: 2px solid var(--color-border);
+}
+.overviewInfo .detailItem label {
+  font-size: .76rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.overviewInfo .detailItem p,
+.overviewInfo .detailItem a { overflow-wrap: anywhere; }
+.overviewInfo .detailItem p { font-size: .91rem; font-weight: 650; line-height: 1.35; }
+.overviewInfo .detailItem :is(input, select) { min-width: 0; }
+.overviewInfo .serviceInstructions { grid-column: 1 / -1; }
+
+@media (min-width: 1200px) {
+  .detailsGrid { grid-template-columns: minmax(0, 2.3fr) minmax(290px, 1fr); }
 }
 
 .gridColumn {
@@ -87,6 +133,7 @@
 }
 
 .detailCard h3 {
+  font-family: var(--font-heading);
   margin: 0;
   background-color: #e8e6df;
   color: #4a4a4a;
@@ -102,6 +149,40 @@
   background-color: #2a2a2a;
   color: #d1d1d1;
   border-color: #444;
+}
+
+.overviewHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  padding: 7px 12px;
+  background: var(--color-background);
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 7px 7px 0 0;
+}
+:root .detailCard .overviewHeader h3 {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--color-text-primary);
+}
+.projectStatusSelect {
+  width: auto;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font: inherit;
+  font-size: .85rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.projectStatusSelect:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .cardContentWrapper {
@@ -475,7 +556,7 @@
 }
 
 /* =========================================
-   АБСОЛЮТНО ЖОРСТКИЙ ФІКС МАРДЖИНІВ НА МОБІЛЬНИХ 
+   АБСОЛЮТНО ЖОРСТКИЙ ФІКС МАРДЖИНІВ НА МОБІЛЬНИХ
    ========================================= */
 @media (max-width: 992px) {
   .pageContainer {
@@ -504,6 +585,11 @@
     width: 100%;
   }
 
+  .pageContainer .pageTitle {
+    flex: initial;
+    align-self: stretch;
+  }
+
   .detailsGrid {
     padding: 0 !important;
     gap: 8px !important;
@@ -519,7 +605,7 @@
   }
 
   .fullWidthSection {
-    padding: 0 0 20px 0 !important;
+    padding: 0 0 20px;
   }
 
   .detailItem {
@@ -672,9 +758,13 @@
 }
 .embeddedExtras[open] > summary { border-bottom: 1px solid var(--color-border); }
 .embeddedExtras .embeddedDetailGrid { padding: 8px; }
-.embeddedNotesToggle {
-  min-height: 44px;
+.notesToggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  margin-top: 2px;
   padding: 0;
+  font-weight: 600;
   border: 0;
   background: transparent;
   color: inherit;
@@ -684,7 +774,7 @@
   cursor: pointer;
 }
 .embeddedExtras > summary:focus-visible,
-.embeddedNotesToggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.notesToggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 
 @media (max-width: 480px) {
   .embeddedContainer .header { padding-inline: 10px; }
@@ -692,3 +782,10 @@
   .embeddedDetailGrid { padding-inline: 8px; }
   .embeddedExtras { margin-inline: 8px; }
 }
+
+.sourceContext {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+.sourceContext h4 { margin: 0 0 8px; }

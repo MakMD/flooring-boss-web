@@ -1,6 +1,6 @@
 // src/Pages/StoreInvoiceDetailsPage.jsx
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import { supabase } from "../supabaseClient";
 import toast from "react-hot-toast";
 import jsPDF from "jspdf";
@@ -240,37 +240,34 @@ const StoreInvoiceDetailsPage = () => {
   return (
     <div className={styles.pageContainer}>
       <div className={styles.mainLayout}>
-        <div className={styles.header}>
-          <button
-            className={commonStyles.buttonSecondary}
-            onClick={() => navigate(-1)}
-            style={{ border: "none" }}
-          >
-            <FaArrowLeft /> Back
-          </button>
+        <header className={styles.header}>
           <h1 className={styles.pageTitle}>{store.name} Invoices</h1>
-          <div style={{ width: "80px" }}></div>
-        </div>
+          <Link to="/store-invoices" className={styles.backLink}>
+            <FaArrowLeft aria-hidden="true" /> Store Invoices
+          </Link>
+        </header>
 
         <div className={styles.gridContainer}>
           {/* ЛІВА ЧАСТИНА: ГЕНЕРАТОР */}
           <div className={styles.column}>
             <div className={styles.card}>
-              <h3 className={styles.cardTitle}>Generate New Invoice</h3>
+              <h2 className={styles.cardTitle}>Generate New Invoice</h2>
               <div className={styles.datePickerRow}>
                 <div className={styles.inputGroup}>
-                  <label>Start Date</label>
+                  <label htmlFor="store-invoice-start-date">Start Date</label>
                   <input
                     type="date"
+                    id="store-invoice-start-date"
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
                     className={styles.inputField}
                   />
                 </div>
                 <div className={styles.inputGroup}>
-                  <label>End Date</label>
+                  <label htmlFor="store-invoice-end-date">End Date</label>
                   <input
                     type="date"
+                    id="store-invoice-end-date"
                     value={endDate}
                     onChange={(e) => setEndDate(e.target.value)}
                     className={styles.inputField}
@@ -278,10 +275,9 @@ const StoreInvoiceDetailsPage = () => {
                 </div>
               </div>
               <button
-                className={commonStyles.buttonPrimary}
+                className={`${commonStyles.buttonPrimary} ${styles.cardAction}`}
                 onClick={handlePreview}
                 disabled={isPreviewing}
-                style={{ width: "100%", marginTop: "16px" }}
               >
                 <FaSearch /> {isPreviewing ? "Searching..." : "Preview Invoice"}
               </button>
@@ -289,29 +285,23 @@ const StoreInvoiceDetailsPage = () => {
 
             {previewAddresses.length > 0 && (
               <div className={styles.card}>
-                <h3 className={styles.cardTitle}>
-                  Preview ({previewAddresses.length} items)
-                </h3>
+                <h2 className={styles.cardTitle}>
+                  Preview ({previewAddresses.length} {previewAddresses.length === 1 ? "item" : "items"})
+                </h2>
                 <div className={styles.previewList}>
                   {previewAddresses.map((addr) => (
                     <div key={addr.id} className={styles.previewItem}>
                       <div className={styles.previewInfo}>
+                        <strong className={styles.previewAddress}>{addr.address}</strong>
                         <span className={styles.previewDate}>
-                          {addr.date || "No date"}
-                        </span>
-                        <span className={styles.previewAddress}>
-                          {addr.address}
-                        </span>
-                        <span className={styles.previewAmount}>
-                          ${parseFloat(addr.total_amount || 0).toFixed(2)}
+                          {addr.date || "No date"}{addr.work_order_number && ` · WO ${addr.work_order_number}`}
                         </span>
                       </div>
-                      <button
-                        className={commonStyles.buttonIcon}
+                      <strong className={styles.previewAmount}>${parseFloat(addr.total_amount || 0).toFixed(2)}</strong>
+                      <button type="button" className={`${styles.rowButton} ${styles.dangerAction}`}
                         onClick={() => handleRemoveFromPreview(addr.id)}
-                        title="Remove from this invoice"
-                      >
-                        <FaTrash color="#dc3545" size={14} />
+                        aria-label={`Remove ${addr.address} from invoice`} title="Remove from this invoice">
+                        <FaTrash aria-hidden="true" />
                       </button>
                     </div>
                   ))}
@@ -323,10 +313,9 @@ const StoreInvoiceDetailsPage = () => {
                   </span>
                 </div>
                 <button
-                  className={commonStyles.buttonSuccess}
+                  className={`${commonStyles.buttonPrimary} ${styles.cardAction}`}
                   onClick={handleGenerateInvoice}
                   disabled={isGenerating}
-                  style={{ width: "100%", marginTop: "16px", padding: "12px" }}
                 >
                   <FaCheck />{" "}
                   {isGenerating ? "Generating..." : "Generate & Save Invoice"}
@@ -338,38 +327,29 @@ const StoreInvoiceDetailsPage = () => {
           {/* ПРАВА ЧАСТИНА: ІСТОРІЯ */}
           <div className={styles.column}>
             <div className={styles.card}>
-              <h3 className={styles.cardTitle}>Invoice History</h3>
+              <h2 className={styles.cardTitle}>Invoice History</h2>
               {invoicesHistory.length > 0 ? (
                 <div className={styles.historyList}>
                   {invoicesHistory.map((inv) => (
                     <div key={inv.id} className={styles.historyItem}>
                       <div className={styles.historyInfo}>
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "8px",
-                          }}
-                        >
-                          <FaFileInvoiceDollar size={20} color="#cfa85c" />
-                          <span className={styles.historyName}>{inv.name}</span>
-                        </div>
+                        <span className={styles.historyName}><FaFileInvoiceDollar aria-hidden="true" /> {inv.name}</span>
                         <span className={styles.historyAmount}>
                           ${parseFloat(inv.total_amount || 0).toFixed(2)}
                         </span>
                       </div>
                       <div className={styles.historyActions}>
                         <button
-                          className={commonStyles.buttonIcon}
-                          onClick={() => handlePrint(inv)}
+                          type="button" className={styles.rowButton}
+                          aria-label={`Print ${inv.name}`} title="Print invoice" onClick={() => handlePrint(inv)}
                         >
-                          <FaPrint color="#2c2c2c" />
+                          <FaPrint aria-hidden="true" />
                         </button>
                         <button
-                          className={commonStyles.buttonIcon}
-                          onClick={() => handleDeleteInvoice(inv.id)}
+                          type="button" className={`${styles.rowButton} ${styles.dangerAction}`}
+                          aria-label={`Delete ${inv.name}`} title="Delete invoice" onClick={() => handleDeleteInvoice(inv.id)}
                         >
-                          <FaTrash color="#dc3545" />
+                          <FaTrash aria-hidden="true" />
                         </button>
                       </div>
                     </div>

@@ -1,83 +1,70 @@
-.container {
-  display: flex;
-  flex-direction: column;
-}
+.container { display: grid; justify-items: start; gap: 10px; min-width: 0; }
+.container > p { margin: 0; color: var(--color-text-secondary); }
 
-/* Форма додавання стала більш акуратною */
 .addForm {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  width: 100%;
 }
-
 .inputField {
-  flex-grow: 1;
-  padding: 8px 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
-  font-size: 0.95rem;
-  background-color: var(--color-background);
+  border-radius: var(--border-radius-md);
+  background: var(--color-background);
   color: var(--color-text-primary);
+  font: inherit;
+  font-size: .9rem;
 }
-
-.inputField:focus {
-  outline: none;
-  border-color: var(--color-primary);
-}
-
-.addButton {
-  padding: 8px 16px;
-  background-color: var(--color-secondary);
-  color: var(--color-primary);
-  border: 1px solid var(--color-primary);
-  border-radius: 6px;
-  font-size: 0.9rem;
-  font-weight: 600;
-  cursor: pointer;
-  display: flex;
+.addButton, .itemAction {
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  transition: background-color 0.2s;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font: 650 .84rem var(--font-main);
+  cursor: pointer;
+}
+.addButton { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-secondary); }
+.addButton:not(:disabled):hover { background: var(--color-primary-hover); }
+.addButton:disabled { opacity: .6; cursor: wait; }
+.itemAction:not(:disabled):hover { border-color: var(--color-primary-hover); }
+.deleteAction { color: var(--color-danger); }
+.deleteAction:hover { border-color: var(--color-danger); }
+.itemAction:disabled { opacity: .5; cursor: default; }
+.inputField:focus-visible, .addButton:focus-visible, .itemAction:focus-visible {
+  outline: 2px solid var(--color-primary-hover);
+  outline-offset: 1px;
 }
 
-.addButton:hover {
-  background-color: var(--color-text-primary);
-  color: var(--color-background);
-}
-
-/* Список тепер плоский, без внутрішньої прокрутки */
 .list {
-  list-style: none;
-  padding: 0;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 8px;
   margin: 0;
-  display: flex;
-  flex-direction: column;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-md);
+  background: var(--color-background);
 }
-
-/* Елементи списку розділені лише тонкою лінією */
 .listItem {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  padding: 12px 4px;
+  gap: 8px;
+  padding: 6px 0;
   border-bottom: 1px solid var(--color-border);
 }
-
-.listItem:last-child {
-  border-bottom: none;
-}
-
-.itemName {
-  font-size: 0.95rem;
-  color: var(--color-text-primary);
-  font-weight: 500;
-}
-
-.loadingText,
-.emptyState {
-  text-align: center;
-  padding: 20px;
-  color: var(--color-text-secondary);
-  font-style: italic;
-  font-size: 0.9rem;
-}
+.listItem:last-child { border-bottom: 0; }
+.itemName { color: var(--color-text-primary); font-size: .9rem; font-weight: 600; overflow-wrap: anywhere; }
+.loadingText, .emptyState { padding: 10px 4px; color: var(--color-text-secondary); font-size: .875rem; }

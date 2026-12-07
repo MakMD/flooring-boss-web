@@ -83,10 +83,18 @@ export function calendarFilterOptions(events, projectTab, selected, getValue) {
   return [...values].sort();
 }
 
+export function calendarOrderNumber(project) {
+  return project.source_work_order_number || project.work_order_number;
+}
+
+export function calendarOrderDate(project) {
+  return project.source_address_id != null ? project.source_order_date : project.date;
+}
+
 export function filterCalendarEvents(events, { projectTab, searchQuery, selectedBuilder, selectedStore, selectedStatus, onlyUnassigned = false, days }) {
   const query = searchQuery.toLowerCase().trim();
   return events.filter((event) => event.project_type === projectTab &&
-    (!query || [event.address, event.builders?.name, event.stores?.name, event.work_order_number,
+    (!query || [event.address, event.builders?.name, event.stores?.name, event.work_order_number, event.source_work_order_number,
       ...calendarWorkRows(event).flatMap(work => [work.name, work.worker])]
       .some((value) => String(value ?? "").toLowerCase().includes(query))) &&
     (selectedBuilder === "All" || event.builders?.name === selectedBuilder) &&

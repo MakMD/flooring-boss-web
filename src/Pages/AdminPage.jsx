@@ -9,10 +9,12 @@ import {
   FaClipboardList,
   FaBox,
   FaBookOpen,
+  FaTimes,
 } from "react-icons/fa";
 import { MdKeyboardArrowDown } from "react-icons/md";
 
 const SECTIONS = [
+  { id: "company-rules", title: "Company Rules", icon: FaBookOpen },
   {
     id: "builders",
     title: "Builders",
@@ -50,65 +52,59 @@ const SECTIONS = [
   },
 ];
 
-const AdminPage = () => {
-  const [expandedSections, setExpandedSections] = useState({});
-
-  const toggleSection = (id) => {
-    setExpandedSections((prev) => ({
-      ...prev,
-      [id]: !prev[id],
-    }));
+function AdminSection({ id, title, icon: Icon, expanded, opened, onToggle, children }) {
+  const panelId = `admin-section-${id}`;
+  const triggerId = `${panelId}-trigger`;
+  const closePanel = () => {
+    onToggle(id);
+    document.getElementById(triggerId)?.focus();
   };
 
   return (
+    <>
+      <h2 className={styles.sectionTitle}>
+        <button id={triggerId} type="button" className={styles.cardHeader} aria-expanded={expanded}
+          aria-controls={panelId} onClick={() => onToggle(id)}>
+          <span className={styles.cardIcon}><Icon aria-hidden="true" /></span>
+          <span>{title}</span>
+          <MdKeyboardArrowDown className={styles.chevron} aria-hidden="true" />
+        </button>
+      </h2>
+      <section id={panelId} className={styles.sectionPanel} hidden={!expanded}
+        aria-labelledby={`${panelId}-title`}>
+        <header className={styles.panelHeader}>
+          <h3 id={`${panelId}-title`}>{title}</h3>
+          <button type="button" className={styles.closePanel} onClick={closePanel} aria-label={`Close ${title}`}>
+            <FaTimes aria-hidden="true" />
+          </button>
+        </header>
+        <div className={styles.cardContent}>{opened && children}</div>
+      </section>
+    </>
+  );
+}
+
+const AdminPage = () => {
+  const [selection, setSelection] = useState({ id: null, opened: new Set() });
+  const toggleSection = (id) => setSelection(previous => ({
+    id: previous.id === id ? null : id,
+    opened: previous.opened.has(id) ? previous.opened : new Set(previous.opened).add(id),
+  }));
+
+  return (
     <div className={styles.pageContainer}>
-      <div className={styles.mobileLayout}>
-        <div className={styles.header}>
+      <div className={styles.layout}>
+        <header className={styles.header}>
           <h1 className={styles.pageTitle}>Admin Panel</h1>
-          <p className={styles.pageSubtitle}>
-            Manage your application&apos;s reference lists here.
-          </p>
-        </div>
+        </header>
 
-        {/* Замість сітки тепер вертикальний список акордеонів */}
-        <div className={styles.managersList}>
-          <div className={styles.managerCard}>
-            <button type="button" className={`${styles.cardHeader} ${styles.rulesHeader} ${expandedSections.companyRules ? styles.open : ""}`}
-              aria-expanded={Boolean(expandedSections.companyRules)} onClick={() => toggleSection("companyRules")}>
-              <span className={styles.headerTitleGroup}>
-                <FaBookOpen className={styles.cardIcon} aria-hidden="true" /> Company Rules
-              </span>
-              <MdKeyboardArrowDown className={`${styles.chevron} ${expandedSections.companyRules ? styles.open : ""}`} aria-hidden="true" />
-            </button>
-            {expandedSections.companyRules && <div className={styles.cardContent}><CompanyRulesEditor /></div>}
-          </div>
-          {SECTIONS.map((sec) => (
-            <div key={sec.id} className={styles.managerCard}>
-              {/* Клікабельний заголовок */}
-              <div
-                className={`${styles.cardHeader} ${expandedSections[sec.id] ? styles.open : ""}`}
-                onClick={() => toggleSection(sec.id)}
-              >
-                <div className={styles.headerTitleGroup}>
-                  <sec.icon className={styles.cardIcon} />
-                  <h2>{sec.title}</h2>
-                </div>
-                {/* Стрілочка, яка крутиться */}
-                <MdKeyboardArrowDown
-                  className={`${styles.chevron} ${expandedSections[sec.id] ? styles.open : ""}`}
-                />
-              </div>
-
-              {/* Контент (рендериться тільки якщо секція відкрита) */}
-              {expandedSections[sec.id] && (
-                <div className={styles.cardContent}>
-                  <AdminListManager
-                    tableName={sec.tableName}
-                    itemName={sec.itemName}
-                  />
-                </div>
-              )}
-            </div>
+        <div className={styles.managersList} role="group" aria-label="Admin sections"
+          data-open={Boolean(selection.id)} style={{ "--admin-short-rows": SECTIONS.length - 1 }}>
+          {SECTIONS.map(({ id, title, icon, tableName, itemName }) => (
+            <AdminSection key={id} id={id} title={title} icon={icon} onToggle={toggleSection}
+              expanded={selection.id === id} opened={selection.opened.has(id)}>
+              {tableName ? <AdminListManager tableName={tableName} itemName={itemName} /> : <CompanyRulesEditor />}
+            </AdminSection>
           ))}
         </div>
       </div>

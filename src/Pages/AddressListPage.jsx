@@ -1,5 +1,4 @@
 import { scanTranslation } from "../utils/scanTranslation.js";
-import { withWorkTypeArchive } from "../utils/workTypeArchive.js";
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
@@ -8,13 +7,13 @@ import { useAdminLists } from "../hooks/useAdminLists";
 import SkeletonLoader from "../components/SkeletonLoader/SkeletonLoader";
 import EmptyState from "../components/EmptyState/EmptyState";
 import {
-  FaArrowLeft,
   FaPlus,
   FaEdit,
   FaCheck,
   FaTrash,
   FaMapMarkerAlt,
   FaSearch,
+  FaFilter,
   FaTimes,
   FaWrench,
   FaBuilding,
@@ -33,11 +32,19 @@ import {
 } from "date-fns";
 import { Formik, Form, Field, ErrorMessage } from "formik";
 import * as Yup from "yup";
-import { prepareScanFiles, scanPageBase64 } from "../utils/scanFiles.js";
-import { importedWorkAmount } from "../utils/workDetails.js";
+import { prepareScanFiles, scanFileAccept, scanOriginalExtension, scanPageBase64 } from "../utils/scanFiles.js";
+import { applyScanFields, scanImportReview, scannedRowAmount } from "../utils/scanImportReview.js";
+import { formatSquareFeet, maxCustomWorkNameLength, plannedSquareFeet } from "../utils/workDetails.js";
 import { pickupFieldsForCreate } from "../utils/servicePickup.js";
 
 const PAGE_SIZE = 40;
+
+const formatScanCurrency = new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD" });
+
+function scanSourceLocation(source) {
+  if (source?.page) return "Стор. " + source.page;
+  return source?.image ? "Зображення " + source.image : "";
+}
 
 const AddProjectSchema = Yup.object().shape({
   project_type: Yup.string().required("Project type is required"),
@@ -53,6 +60,36 @@ const AddProjectSchema = Yup.object().shape({
     otherwise: (schema) => schema.notRequired(),
   }),
   total_amount: Yup.number().nullable(),
+  planned_sqft: Yup.string().test(
+    "planned-area",
+    "Введіть невід’ємну площу з точністю до двох десяткових знаків.",
+    (value) => {
+      try {
+        plannedSquareFeet(value);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  ),
+  pending_work_types: Yup.array().of(Yup.object().shape({
+    name: Yup.string().when("excluded", {
+      is: (excluded) => !excluded,
+      then: (schema) => schema.trim().required("Вкажіть назву роботи.")
+        .max(maxCustomWorkNameLength, "Назва роботи має містити до 160 символів."),
+    }),
+    amountEdit: Yup.string().when("excluded", {
+      is: (excluded) => !excluded,
+      then: (schema) => schema.trim().matches(/^-?\d{1,9}(?:[.,]\d{1,2})?$/, {
+        message: "Введіть суму з точністю до двох десяткових знаків.",
+        excludeEmptyString: true,
+      }),
+    }),
+  })),
+  scan_confirmed: Yup.boolean().when(["scan_review", "pending_work_types"], {
+    is: (review, rows) => Boolean(review && (review.needsReview || rows?.every((row) => row.excluded))),
+    then: (schema) => schema.oneOf([true], "Підтвердьте перевірку результатів сканування."),
+  }),
   store_id: Yup.number().nullable(),
   builder_id: Yup.number().nullable(),
 });
@@ -130,8 +167,27 @@ const AddressListPage = () => {
 
   const [isScanning, setIsScanning] = useState(false);
   const [selectedFilesToScan, setSelectedFilesToScan] = useState([]);
+  const uploadedScanFiles = useRef(new WeakMap());
+  const attemptedScanImport = useRef(null);
+  const savingProject = useRef(false);
+  const [isSavingProject, setIsSavingProject] = useState(false);
 
   const [duplicateWarning, setDuplicateWarning] = useState(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const toolbarRef = useRef(null);
+
+  useEffect(() => {
+    const toolbar = toolbarRef.current;
+    const siteHeader = toolbar?.closest("main")?.previousElementSibling;
+    if (!siteHeader) return;
+    const measureHeader = () => {
+      toolbar.style.setProperty("--projects-header-height", `${siteHeader.getBoundingClientRect().height}px`);
+    };
+    const observer = new ResizeObserver(measureHeader);
+    measureHeader();
+    observer.observe(siteHeader);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchTerm), 500);
@@ -345,148 +401,128 @@ const AddressListPage = () => {
     };
   }, [addresses]);
 
-  const saveProjectToDatabase = async (values, setSubmitting, resetForm) => {
+  const saveProjectToDatabase = async (values, resetForm) => {
     let pickupFields;
+    const originalUrls = [];
     try {
       pickupFields = await pickupFieldsForCreate(supabase, values);
+      const bucket = values.scan_originals.length ? supabase.storage.from("original-photos") : null;
+      for (const file of values.scan_originals) {
+        let url = uploadedScanFiles.current.get(file);
+        if (!url) {
+          const extension = scanOriginalExtension(file);
+          const path = crypto.randomUUID() + "." + extension;
+          const contentType = extension === "pdf" ? "application/pdf" : "image/" + (extension === "jpg" ? "jpeg" : extension);
+          const { error } = await bucket.upload(path, file, { contentType });
+          if (error) throw new Error("Не вдалося зберегти «" + file.name + "»: " + error.message);
+          url = bucket.getPublicUrl(path).data.publicUrl;
+          uploadedScanFiles.current.set(file, url);
+        }
+        originalUrls.push(url);
+      }
     } catch (error) {
       toast.error(error.message || "Не вдалося перевірити позначку матеріалів. Спробуйте ще раз.");
-      setSubmitting(false);
       return;
     }
     const combinedFiles = [
-      ...(values.scanned_files_array || []),
+      ...originalUrls,
       ...(values.additional_photo_url ? [values.additional_photo_url] : []),
     ];
 
     const safeProjectType =
       values.project_type === "Service" ? "Service" : "Address";
 
+    const plannedArea = plannedSquareFeet(values.planned_sqft);
     const newAddressObject = {
+      ...(plannedArea == null ? {} : { planned_sqft: plannedArea }),
       ...pickupFields,
       work_order_number: values.work_order_number?.trim() || null,
       address: values.address.trim(),
       date: values.date,
-      total_amount: values.total_amount
-        ? parseFloat(values.total_amount)
-        : null,
+      total_amount: values.total_amount == null || values.total_amount === ""
+        ? null
+        : parseFloat(values.total_amount),
       store_id: values.store_id ? parseInt(values.store_id) : null,
       builder_id: values.builder_id ? parseInt(values.builder_id) : null,
       status: "In Process",
       project_type: safeProjectType,
       service_time: safeProjectType === "Service" ? values.time : null,
-      original_photo_url:
-        values.scanned_files_array?.[0] || values.original_photo_url || null,
+      original_photo_url: originalUrls[0] ?? null,
       ai_translation: values.ai_translation || null,
       files: combinedFiles,
     };
 
-    const { data: newAddressData, error: addressError } = await supabase
-      .from("addresses")
-      .insert([newAddressObject])
-      .select()
-      .single();
+    const selectedWorks = values.pending_work_types.filter((row) => !row.excluded);
+    const workRows = selectedWorks.map((row) => ({
+      name: row.name.trim(),
+      payment_amount: scannedRowAmount(row),
+      notes: row.notes || row.line_notes || null,
+      sq_ft: row.category === "labor" && row.sq_ft > 0 ? row.sq_ft : null,
+      rate: row.category === "labor" ? row.rate : null,
+    }));
+    if (values.scan_import_id) attemptedScanImport.current = values.scan_import_id;
+
+    const { data: newAddressData, error: addressError } = values.scan_import_id
+      ? await supabase.rpc("save_scanned_project", {
+        p_import_id: values.scan_import_id,
+        p_address: newAddressObject,
+        p_work_rows: workRows,
+      }).single()
+      : await supabase.from("addresses").insert([newAddressObject]).select().single();
 
     if (addressError) {
-      toast.error(`Error adding address: ${addressError.message}`);
-      setSubmitting(false);
+      toast.error(addressError.code === "PGRST202"
+        ? "Збереження сканів потребує встановлення міграції Supabase."
+        : "Не вдалося зберегти проєкт: " + addressError.message);
       return;
     }
 
-    let addedCount = 0;
-    const workCount = values.pending_work_types?.length ?? 0;
-    if (workCount > 0) {
-
-      for (const wt of values.pending_work_types) {
-        let templateId = null;
-
-        const rawName =
-          wt.name ||
-          wt.product_name ||
-          wt.description ||
-          wt.item ||
-          "Unknown Work";
-        const cleanName = rawName.trim();
-
-        const { data: existingTpl, error: lookupError } = await withWorkTypeArchive(supabase, (supported) =>
-          supabase.from("work_type_templates").select(supported ? "id, is_archived" : "id")
-            .ilike("name", cleanName).maybeSingle());
-
-        if (lookupError || existingTpl?.is_archived) {
-          toast.error(existingTpl?.is_archived
-            ? "Skipped archived work type: " + cleanName
-            : "Could not look up work type: " + cleanName);
-          continue;
-        }
-        if (existingTpl) {
-          templateId = existingTpl.id;
-        } else {
-          const { data: newTpl, error: newTplError } = await supabase
-            .from("work_type_templates")
-            .insert([{ name: cleanName }])
-            .select()
-            .single();
-
-          if (newTplError) {
-            console.error("DB Error creating template:", newTplError);
-            toast.error(`❌ Couldn't create work type "${cleanName}".`);
-          } else if (newTpl) {
-            templateId = newTpl.id;
-          }
-        }
-
-        if (templateId) {
-          const { error: wtError } = await supabase.from("work_types").insert([
-            {
-              address_id: newAddressData.id,
-              work_type_template_id: templateId,
-              payment_amount: importedWorkAmount(wt),
-              person_id: null,
-              notes: wt.notes || wt.line_notes || null,
-            },
-          ]);
-
-          if (wtError) {
-            console.error("DB Error linking work type:", wtError);
-            toast.error(`❌ Couldn't link "${cleanName}" to project.`);
-          } else {
-            addedCount++;
-          }
-        }
-      }
-
-      if (addedCount > 0) {
-        toast.success(`✅ Successfully attached ${addedCount} work items!`);
-      }
-    } else {
-      toast.success("Project created successfully!");
-    }
-
-    setCreatedProject({ id: newAddressData.id, name: newAddressData.address || values.address, addedCount, workCount });
+    toast.success("Project created successfully!");
+    setCreatedProject({ id: newAddressData.id, name: newAddressData.address || values.address });
     resetForm();
     setIsAddFormOpen(false);
     setSelectedFilesToScan([]);
     setDuplicateWarning(null);
     refetch();
-    setSubmitting(false);
+  };
+
+  const persistProject = async (values, resetForm) => {
+    if (savingProject.current) return;
+    savingProject.current = true;
+    setIsSavingProject(true);
+    try {
+      await saveProjectToDatabase(values, resetForm);
+    } catch (error) {
+      toast.error(error.message || "Не вдалося зберегти проєкт.");
+    } finally {
+      savingProject.current = false;
+      setIsSavingProject(false);
+    }
   };
 
   const handleAddAddress = async (values, { setSubmitting, resetForm }) => {
-    if (values.work_order_number && values.work_order_number.trim() !== "") {
-      const { data: existingWo } = await supabase
+    const order = values.work_order_number?.trim();
+    if (order && (!values.scan_import_id || attemptedScanImport.current !== values.scan_import_id)) {
+      const { data: existingWo, error } = await supabase
         .from("addresses")
         .select("id, address, date")
-        .eq("work_order_number", values.work_order_number.trim())
+        .eq("work_order_number", order)
         .eq("is_deleted", false)
+        .order("id")
+        .limit(1)
         .maybeSingle();
 
+      if (error) {
+        toast.error("Не вдалося перевірити номер ордера. Спробуйте ще раз.");
+        setSubmitting(false);
+        return;
+      }
       if (existingWo) {
         setDuplicateWarning({
           existingId: existingWo.id,
           existingAddress: existingWo.address,
           existingDate: existingWo.date,
           valuesToSave: values,
-          setSubmittingFunc: setSubmitting,
           resetFormFunc: resetForm,
         });
         setSubmitting(false);
@@ -494,7 +530,8 @@ const AddressListPage = () => {
       }
     }
 
-    await saveProjectToDatabase(values, setSubmitting, resetForm);
+    await persistProject(values, resetForm);
+    setSubmitting(false);
   };
 
   const handleUpdateAddressName = async (id, newName) => {
@@ -536,105 +573,78 @@ const AddressListPage = () => {
     setSelectedFilesToScan((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const handleRunScan = async (setFieldValue) => {
+  const handleRunScan = async (setValues) => {
     if (selectedFilesToScan.length === 0) return;
 
     setIsScanning(true);
     const toastId = toast.loading(
-      `Uploading & analyzing ${selectedFilesToScan.length} document(s)...`,
+      `Підготовка документів · ${selectedFilesToScan.length}`,
     );
 
     try {
-      const pages = await prepareScanFiles(selectedFilesToScan);
+      const originals = selectedFilesToScan;
+      const { pages, pageTextHints } = await prepareScanFiles(originals);
       const imagesBase64 = [];
       for (const page of pages) imagesBase64.push(await scanPageBase64(page));
 
-      toast.loading("Uploading & analyzing " + pages.length + " page(s)...", { id: toastId });
-      const uploadedFilePaths = [];
-      for (const file of pages) {
-        const fileExt = file.name.split(".").pop();
-        const fileName = Math.random().toString(36).substring(2, 15) + "_" + Date.now() + "." + fileExt;
-
-        const { error: uploadError } = await supabase.storage
-          .from("original-photos")
-          .upload(fileName, file);
-        if (uploadError) throw new Error("Failed to upload page: " + uploadError.message);
-
-        const { data: publicUrlData } = supabase.storage
-          .from("original-photos")
-          .getPublicUrl(fileName);
-        uploadedFilePaths.push(publicUrlData.publicUrl);
-      }
-
+      toast.loading("Розпізнавання сторінок · " + pages.length, { id: toastId });
       const { data, error } = await supabase.functions.invoke(
         "scan-work-order",
-        { body: { imagesBase64 } },
+        { body: { imagesBase64, ...(pageTextHints.some(Boolean) ? { pageTextHints } : {}) } },
       );
 
-      if (error) throw new Error(error.message || "Помилка зв'язку з сервером");
+      if (error) {
+        const details = typeof error.context?.json === "function"
+          ? await error.context.json().catch(() => null) : null;
+        throw new Error(details?.error || error.message || "Помилка зв'язку з сервером");
+      }
       if (!data || data.error) throw new Error(data?.error || "Сканер повернув порожню відповідь.");
 
-      setFieldValue("original_photo_url", uploadedFilePaths[0]);
-      setFieldValue("scanned_files_array", uploadedFilePaths);
-
-      if (data.work_order_number)
-        setFieldValue("work_order_number", data.work_order_number);
-
-      // Запобіжник для форми: якщо ШІ повертає брєд (не Service і не Address), ставимо Address
-      if (data.type) {
-        const safeType = data.type === "Service" ? "Service" : "Address";
-        setFieldValue("project_type", safeType);
-      }
-
-      if (data.address) setFieldValue("address", data.address);
-      if (data.date) setFieldValue("date", data.date);
-      if (data.total_amount) setFieldValue("total_amount", data.total_amount);
-
       const translation = scanTranslation(data);
-      setFieldValue("ai_translation", translation.text);
-      if (translation.needsReview) {
-        toast("Перевірте примітки: для частини тексту потрібен український переклад.", { icon: "⚠️" });
-      }
+      const review = scanImportReview(data, translation.needsReview);
+      const matchedBuilder = data.builder_name && builders?.find(
+        (builder) => isMatch(builder.name, data.builder_name),
+      );
+      const matchedStore = data.store_name && stores?.find(
+        (store) => isMatch(store.name, data.store_name),
+      );
 
-      let extractedWorks = [];
-      if (data.work_types && Array.isArray(data.work_types)) {
-        extractedWorks = data.work_types;
-      } else if (data.work_orders && Array.isArray(data.work_orders)) {
-        extractedWorks = data.work_orders;
-      } else if (data.items && Array.isArray(data.items)) {
-        extractedWorks = data.items;
-      }
+      const importId = crypto.randomUUID();
+      setValues((current) => {
+        const { next, appliedFields, clearedFields } = applyScanFields(current, {
+          work_order_number: data.work_order_number,
+          project_type: ["Address", "Service"].includes(data.type) ? data.type : "",
+          address: data.address,
+          date: data.date,
+          total_amount: data.total_amount,
+          ai_translation: translation.text,
+          builder_id: matchedBuilder?.id,
+          store_id: matchedStore?.id,
+          planned_sqft: null,
+        });
+        const issues = [...review.issues];
+        if (clearedFields) issues.push("Новий скан не заповнив деякі поля. Перевірте їх перед збереженням.");
 
-      if (extractedWorks.length > 0) {
-        const processedWorks = extractedWorks.map((wt) => ({
-          ...wt,
-          notes: wt.line_notes || wt.notes || "",
-        }));
-
-        setFieldValue("pending_work_types", processedWorks);
-        toast.success(
-          `Found ${extractedWorks.length} work items across all pages!`,
-          {
-            id: toastId,
+        return {
+          ...next,
+          scan_originals: originals,
+          scan_import_id: importId,
+          pending_work_types: review.rows,
+          scan_review: {
+            needsReview: review.needsReview || clearedFields,
+            issues,
+            appliedFields,
+            plannedArea: review.plannedArea,
+            plannedAreaSource: review.plannedAreaSource,
+            dateEnd: data.date_end && data.date_end !== data.date ? data.date_end : "",
+            printedLaborTotal: data.validation?.printed_labor_total,
+            recognizedLaborTotal: data.validation?.calculated_labor_total,
           },
-        );
-      } else {
-        toast.success("Documents analyzed successfully!", { id: toastId });
-      }
+          scan_confirmed: false,
+        };
+      });
 
-      if (data.builder_name && builders) {
-        const matchedBuilder = builders.find((b) =>
-          isMatch(b.name, data.builder_name),
-        );
-        if (matchedBuilder) setFieldValue("builder_id", matchedBuilder.id);
-      }
-
-      if (data.store_name && stores) {
-        const matchedStore = stores.find((s) =>
-          isMatch(s.name, data.store_name),
-        );
-        if (matchedStore) setFieldValue("store_id", matchedStore.id);
-      }
+      toast.success("Документи проаналізовано.", { id: toastId });
     } catch (error) {
       console.error("Full Scanning error:", error);
       toast.error(`Scan failed: ${error.message}`, { id: toastId });
@@ -668,166 +678,139 @@ const AddressListPage = () => {
   };
 
   const renderStatusBadges = (item) => {
-    const isAssigned =
-      item.work_types && item.work_types.some((wt) => wt.person_id);
-
-    let assignmentBadge = null;
-
-    if (item.status !== "Ready") {
-      if (!isAssigned) {
-        assignmentBadge = (
-          <span
-            style={{
-              backgroundColor: "#fef08a",
-              color: "#b45309",
-              padding: "4px 10px",
-              borderRadius: "20px",
-              fontSize: "0.75rem",
-              fontWeight: "bold",
-              whiteSpace: "nowrap",
-            }}
-          >
-            Непризначено
-          </span>
-        );
-      } else {
-        assignmentBadge = (
-          <span
-            style={{
-              backgroundColor: "#e0e7ff",
-              color: "#4338ca",
-              padding: "4px 10px",
-              borderRadius: "20px",
-              fontSize: "0.75rem",
-              fontWeight: "bold",
-              whiteSpace: "nowrap",
-            }}
-          >
-            Призначено
-          </span>
-        );
-      }
-    }
-
-    let mainStatusText =
-      item.status === "Ready"
-        ? "Готово"
-        : item.status === "Not Finished"
-          ? "Не завершено"
-          : "В процесі";
+    const isAssigned = item.work_types?.some((work) => work.person_id);
+    const statusText = item.status === "Ready" ? "Готово"
+      : item.status === "Not Finished" ? "Не завершено" : "В процесі";
 
     return (
-      <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-        {assignmentBadge}
+      <div className={styles.cardBadges} role="group" aria-label="Assignment and project status">
+        {item.status !== "Ready" && (
+          <span className={styles.assignmentBadge + " " + (isAssigned ? styles.assigned : styles.unassigned)}>
+            {isAssigned ? "Призначено" : "Непризначено"}
+          </span>
+        )}
         <span
           className={`${styles.statusBadge} ${styles[item.status?.replace(/\s+/g, "")] || ""}`}
         >
-          {mainStatusText}
+          {statusText}
         </span>
       </div>
     );
   };
 
-  const renderAddressList = (list) => (
-    <div className={styles.cardsList}>
-      {list.map((item) => (
-        <div
-          key={item.id}
-          className={`${styles.card} ${isEditing ? styles.editing : ""}`}
-          onClick={() =>
-            !isEditing &&
-            navigate(`/address/${item.id}`, {
+  const renderAddressList = (list) => {
+    const Card = isEditing ? "div" : Link;
+    return (
+      <div className={styles.cardsList}>
+        {list.map((item) => (
+          <Card
+            key={item.id}
+            className={`${styles.card} ${isEditing ? styles.editing : ""}`}
+            {...(!isEditing && {
+              to: `/address/${item.id}`,
               state: { searchTerm, dateFilter, statusFilter },
-            })
-          }
-        >
-          <div className={styles.cardContent}>
-            {isEditing ? (
-              <div style={{ display: "flex", gap: "10px", width: "100%" }}>
-                <input
-                  type="text"
-                  value={
-                    editedAddresses[item.id] !== undefined
-                      ? editedAddresses[item.id]
-                      : item.address
-                  }
-                  onChange={(e) =>
-                    setEditedAddresses((prev) => ({
-                      ...prev,
-                      [item.id]: e.target.value,
-                    }))
-                  }
-                  onBlur={() =>
-                    handleUpdateAddressName(item.id, editedAddresses[item.id])
-                  }
-                  onClick={(e) => e.stopPropagation()}
-                  className={styles.editInput}
-                />
-                <button
-                  className={commonStyles.buttonIcon}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleDeleteAddress(item.id);
-                  }}
-                >
-                  <FaTrash />
-                </button>
-              </div>
-            ) : (
+            })}
+          >
+            <div className={styles.cardContent}>
+              {isEditing ? (
+                <div className={styles.cardEditRow}>
+                  <input
+                    type="text"
+                    value={
+                      editedAddresses[item.id] !== undefined
+                        ? editedAddresses[item.id]
+                        : item.address
+                    }
+                    onChange={(e) =>
+                      setEditedAddresses((prev) => ({
+                        ...prev,
+                        [item.id]: e.target.value,
+                      }))
+                    }
+                    onBlur={() =>
+                      handleUpdateAddressName(item.id, editedAddresses[item.id])
+                    }
+                    onClick={(e) => e.stopPropagation()}
+                    aria-label="Project address"
+                    className={styles.editInput}
+                  />
+                  <button
+                    aria-label={"Delete project " + item.address}
+                    className={commonStyles.buttonIcon}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteAddress(item.id);
+                    }}
+                  >
+                    <FaTrash />
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className={styles.cardAddress}>
+                    <FaMapMarkerAlt className={styles.pinIcon} aria-hidden="true" />
+                    <span>{item.address}</span>
+                  </div>
+
+                  <div className={styles.cardTitle}>
+                    {[
+                      item.work_order_number ? "WO " + item.work_order_number : null,
+                      item.builders?.name,
+                      item.project_type === "Service" ? item.service_time || "Service" : null,
+                    ].filter(Boolean).join(" · ")}
+                  </div>
+
+                  {item.project_type === "Service" && item.notes && (
+                    <div className={styles.cardNotes}>{item.notes}</div>
+                  )}
+
+                </>
+              )}
+            </div>
+            {!isEditing && (
               <>
-                <div className={styles.cardTitle}>
-                  {item.project_type === "Service" ? "Service: " : "WO #"}
-                  {item.work_order_number || "N/A"} -{" "}
-                  {item.builders?.name || "Unknown Builder"}
-                  {item.project_type === "Service" && item.service_time
-                    ? ` - ${item.service_time}`
-                    : ""}
-                </div>
-
-                <div className={styles.cardAddress}>
-                  <FaMapMarkerAlt className={styles.pinIcon} />
-                  <span>{item.address}</span>
-                </div>
-
-                {item.project_type === "Service" && item.notes && (
-                  <div className={styles.cardNotes}>{item.notes}</div>
-                )}
-
-                <div className={styles.cardBottomRow}>
-                  {renderStatusBadges(item)}
-                </div>
+                {renderStatusBadges(item)}
+                <MdOutlineChevronRight className={styles.chevronIcon} aria-hidden="true" />
               </>
             )}
-          </div>
-          {!isEditing && (
-            <MdOutlineChevronRight className={styles.chevronIcon} />
-          )}
-        </div>
-      ))}
-    </div>
-  );
+          </Card>
+        ))}
+      </div>
+    );
+  };
+
+  const filters = [
+    { label: "Builder", value: builderFilter, setValue: setBuilderFilter, options: builders },
+    { label: "Store", value: storeFilter, setValue: setStoreFilter, options: stores },
+    { label: "Product", value: productFilter, setValue: setProductFilter, options: products },
+    {
+      label: "Date", value: dateFilter, setValue: setDateFilter,
+      options: [{ id: "today", name: "Today" }, { id: "tomorrow", name: "Tomorrow" }, { id: "yesterday", name: "Yesterday" }],
+    },
+    {
+      label: "Status", value: statusFilter, setValue: setStatusFilter,
+      options: ["In Process", "Ready", "Not Finished"].map((status) => ({ id: status, name: status })),
+    },
+  ];
+  const activeFilters = filters.filter(({ value }) => value !== "all");
 
   return (
     <div className={styles.pageContainer}>
       <div className={styles.mobileLayout}>
         <div className={styles.header}>
-          <button
-            className={commonStyles.buttonSecondary}
-            onClick={() => navigate("/")}
-            style={{ border: "none" }}
-          >
-            <FaArrowLeft /> Back
-          </button>
           <h1 className={styles.pageTitle}>Projects</h1>
-          <div style={{ display: "flex", gap: "8px" }}>
+          <div className={styles.headerActions}>
             <button
+              aria-expanded={isAddFormOpen}
+              aria-controls={isAddFormOpen ? "new-project-form" : undefined}
               onClick={toggleAddForm}
               className={commonStyles.buttonPrimary}
             >
               {isAddFormOpen ? <FaTimes /> : <FaPlus />}{" "}
-              {isAddFormOpen ? "Close" : "New"}
+              {isAddFormOpen ? "Close" : "New project"}
             </button>
             <button
+              aria-pressed={isEditing}
               onClick={() => setIsEditing(!isEditing)}
               className={
                 isEditing
@@ -841,117 +824,68 @@ const AddressListPage = () => {
           </div>
         </div>
 
-        <div className={styles.darkFilterPanel}>
-          <div className={styles.searchContainer}>
-            <FaSearch className={styles.searchIcon} />
-            <input
-              type="text"
-              placeholder="Search by address or WO..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className={styles.searchInput}
-            />
-          </div>
+        <div className={styles.filterPanel} ref={toolbarRef}>
+          <div className={styles.filterTop}>
+            <div className={styles.searchContainer}>
+              <FaSearch className={styles.searchIcon} />
+              <input
+                type="search"
+                aria-label="Search projects"
+                placeholder="Search by address or WO..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className={styles.searchInput}
+              />
+            </div>
 
-          <div style={{ display: "flex", gap: "10px", marginTop: "15px" }}>
+            <div className={styles.projectTypes} role="group" aria-label="Project type">
+              <button type="button" onClick={() => setProjectTab("Address")} aria-pressed={projectTab === "Address"}>
+                <FaBuilding aria-hidden="true" /> Адреси
+              </button>
+              <button type="button" onClick={() => setProjectTab("Service")} aria-pressed={projectTab === "Service"}>
+                <FaWrench aria-hidden="true" /> Сервіси
+              </button>
+            </div>
             <button
-              onClick={() => setProjectTab("Address")}
-              style={{
-                flex: 1,
-                padding: "10px",
-                borderRadius: "8px",
-                border: "none",
-                fontWeight: "bold",
-                cursor: "pointer",
-                backgroundColor:
-                  projectTab === "Address"
-                    ? "var(--color-primary)"
-                    : "rgba(255, 255, 255, 0.1)",
-                color: projectTab === "Address" ? "#fff" : "#cbd5e1",
-                transition: "all 0.2s",
-              }}
+              type="button"
+              className={styles.filterToggle}
+              aria-expanded={filtersOpen}
+              aria-controls="project-filters"
+              onClick={() => setFiltersOpen((open) => !open)}
             >
-              <FaBuilding style={{ marginRight: "6px" }} /> Адреси
-            </button>
-            <button
-              onClick={() => setProjectTab("Service")}
-              style={{
-                flex: 1,
-                padding: "10px",
-                borderRadius: "8px",
-                border: "none",
-                fontWeight: "bold",
-                cursor: "pointer",
-                backgroundColor:
-                  projectTab === "Service"
-                    ? "var(--color-primary)"
-                    : "rgba(255, 255, 255, 0.1)",
-                color: projectTab === "Service" ? "#fff" : "#cbd5e1",
-                transition: "all 0.2s",
-              }}
-            >
-              <FaWrench style={{ marginRight: "6px" }} /> Сервіси
+              <FaFilter aria-hidden="true" />
+              Filters
+              <span className={styles.filterCount} aria-label={`${activeFilters.length} active filters`}>{activeFilters.length}</span>
             </button>
           </div>
 
-          <div className={styles.filterGrid} style={{ marginTop: "15px" }}>
-            <select
-              value={builderFilter}
-              onChange={(e) => setBuilderFilter(e.target.value)}
-              className={styles.darkSelect}
-            >
-              <option value="all">All Builders</option>
-              {builders?.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-            <select
-              value={storeFilter}
-              onChange={(e) => setStoreFilter(e.target.value)}
-              className={styles.darkSelect}
-            >
-              <option value="all">All Stores</option>
-              {stores?.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-            <select
-              value={productFilter}
-              onChange={(e) => setProductFilter(e.target.value)}
-              className={styles.darkSelect}
-            >
-              <option value="all">All Products</option>
-              {products?.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <select
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className={styles.darkSelect}
-            >
-              <option value="all">All Dates</option>
-              <option value="today">Today</option>
-              <option value="tomorrow">Tomorrow</option>
-              <option value="yesterday">Yesterday</option>
-            </select>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className={styles.darkSelect}
-            >
-              <option value="all">All Statuses</option>
-              <option value="In Process">In Process</option>
-              <option value="Ready">Ready</option>
-              <option value="Not Finished">Not Finished</option>
-            </select>
+          <div className={styles.filterGrid} id="project-filters" role="group" aria-label="Project filters" hidden={!filtersOpen}>
+            {filters.map(({ label, value, setValue, options }) => (
+              <label key={label} className={styles.filterField}>
+                <span>{label}</span>
+                <select
+                  aria-label={"Filter by " + label.toLowerCase()}
+                  value={value}
+                  onChange={(event) => setValue(event.target.value)}
+                  className={styles.filterSelect}
+                >
+                  <option value="all">All</option>
+                  {(options ?? []).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                </select>
+              </label>
+            ))}
           </div>
+
+          {activeFilters.length > 0 && (
+            <div className={styles.activeFilters} role="group" aria-label="Active filters">
+              {activeFilters.map(({ label, value, options, setValue }) => (
+                <button key={label} type="button" onClick={() => setValue("all")} aria-label={"Remove " + label.toLowerCase() + " filter"}>
+                  <span>{label} · {options?.find(({ id }) => String(id) === value)?.name ?? value}</span>
+                  <FaTimes aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {duplicateWarning && (
@@ -986,13 +920,8 @@ const AddressListPage = () => {
                 </button>
                 <button
                   className={commonStyles.buttonSecondary}
-                  onClick={() => {
-                    saveProjectToDatabase(
-                      duplicateWarning.valuesToSave,
-                      duplicateWarning.setSubmittingFunc,
-                      duplicateWarning.resetFormFunc,
-                    );
-                  }}
+                  disabled={isSavingProject}
+                  onClick={() => persistProject(duplicateWarning.valuesToSave, duplicateWarning.resetFormFunc)}
                   style={{ flex: 1, backgroundColor: "#e2e8f0" }}
                 >
                   Все одно створити новий
@@ -1000,6 +929,7 @@ const AddressListPage = () => {
               </div>
               <button
                 className={commonStyles.buttonSecondary}
+                disabled={isSavingProject}
                 onClick={() => setDuplicateWarning(null)}
                 style={{ width: "100%", marginTop: "10px", border: "none" }}
               >
@@ -1011,15 +941,12 @@ const AddressListPage = () => {
 
         {createdProject && <div className={styles.projectReceipt} role="status">
           <span>Project saved: {createdProject.name}</span>
-          {createdProject.addedCount < createdProject.workCount && (
-            <span>Only {createdProject.addedCount} of {createdProject.workCount} scanned work items were saved. Review the saved project.</span>
-          )}
           <Link to={"/address/" + createdProject.id}>Open saved project</Link>
         </div>}
 
-        {isAddFormOpen && !duplicateWarning && (
-          <div className={styles.addFormSection}>
-            <div id="new-project-title" className={styles.sectionHeaderForm}>Create New Project</div>
+        {isAddFormOpen && (
+          <div id="new-project-form" className={styles.addFormSection} hidden={Boolean(duplicateWarning)}>
+            <h2 id="new-project-title" className={styles.sectionHeaderForm}>Create New Project</h2>
             <p id="new-project-help" className={styles.projectFormHelp}>
               Address and project date are required. Services also need a time. Leave unknown optional fields blank.
             </p>
@@ -1035,16 +962,119 @@ const AddressListPage = () => {
                 material_pickup_required: false,
                 total_amount: "",
                 ai_translation: "",
-                original_photo_url: "",
                 additional_photo_url: "",
-                scanned_files_array: [],
+                scan_originals: [],
+                scan_import_id: null,
                 pending_work_types: [],
+                planned_sqft: "",
+                scan_review: null,
+                scan_confirmed: false,
               }}
               validationSchema={AddProjectSchema}
               onSubmit={handleAddAddress}
             >
-              {({ isSubmitting, values, setFieldValue, errors, touched }) => (
+              {({ isSubmitting, values, setFieldValue, setValues, errors, touched }) => (
                 <Form className={styles.addForm} aria-labelledby="new-project-title" aria-describedby="new-project-help" aria-busy={isSubmitting}>
+                  <section className={styles.scanPicker} aria-labelledby="scan-picker-title">
+                    <h3 id="scan-picker-title">Сканування документів</h3>
+                    <p>PDF або фото · до 10 сторінок разом</p>
+
+                    <input
+                      type="file"
+                      id="multiCameraInput"
+                      multiple
+                      accept={scanFileAccept}
+                      disabled={isScanning || isSubmitting}
+                      style={{ display: "none" }}
+                      onChange={handleFilesSelected}
+                    />
+
+                    <div className={styles.formActions}>
+                      <button
+                        type="button"
+                        disabled={isScanning || isSubmitting}
+                        onClick={() =>
+                          document.getElementById("multiCameraInput").click()
+                        }
+                        className={commonStyles.buttonSecondary}
+                      >
+                        <FaPlus /> Додати PDF або фото
+                      </button>
+
+                      {selectedFilesToScan.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={isScanning || isSubmitting}
+                          onClick={() => handleRunScan(setValues)}
+                          className={commonStyles.buttonPrimary}
+                        >
+                          {isScanning
+                            ? "Сканування…"
+                            : `Запустити сканування (${selectedFilesToScan.length})`}
+                        </button>
+                      )}
+                    </div>
+
+                    {selectedFilesToScan.length > 0 && (
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "10px",
+                          flexWrap: "wrap",
+                          marginTop: "10px",
+                        }}
+                      >
+                        {selectedFilesToScan.map((file, idx) => (
+                          <div
+                            key={idx}
+                            style={{
+                              position: "relative",
+                              width: "80px",
+                              height: "80px",
+                              border: "1px solid #ccc",
+                              borderRadius: "6px",
+                              overflow: "hidden",
+                              background: "#f3f4f6",
+                            }}
+                          >
+                            {file.type === "application/pdf" || /\.pdf$/i.test(file.name) ? (
+                              <span className={styles.pdfScanTile} title={file.name}>
+                                <strong>PDF</strong>
+                                <span>{file.name}</span>
+                              </span>
+                            ) : (
+                              <ScanPhotoPreview file={file} />
+                            )}
+                            <button
+                              type="button"
+                              disabled={isScanning || isSubmitting}
+                              aria-label={"Прибрати файл " + file.name}
+                              onClick={() => handleRemoveFile(idx)}
+                              style={{
+                                position: "absolute",
+                                top: "2px",
+                                right: "2px",
+                                background: "rgba(0,0,0,0.6)",
+                                color: "#fff",
+                                border: "none",
+                                borderRadius: "50%",
+                                width: "20px",
+                                height: "20px",
+                                fontSize: "10px",
+                                cursor: "pointer",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                              }}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+
                   <div className={styles.formRow}>
                     <div className={styles.inputGroup}>
                       <label htmlFor="new-project-project_type">Type</label>
@@ -1157,6 +1187,18 @@ const AddressListPage = () => {
                         style={{ width: "100%" }}
                       />
                     </div>
+                    <div className={styles.inputGroup}>
+                      <label htmlFor="new-project-planned-area">Планова площа (ft²)</label>
+                      <Field
+                        id="new-project-planned-area"
+                        name="planned_sqft"
+                        inputMode="decimal"
+                        className={styles.formInput}
+                        aria-describedby="new-project-planned-area-error"
+                        aria-invalid={Boolean(touched.planned_sqft && errors.planned_sqft)}
+                      />
+                      <ErrorMessage name="planned_sqft" id="new-project-planned-area-error" component="div" className={styles.errorMessage} />
+                    </div>
                   </div>
 
                   {values.project_type === "Service" && <label className={styles.pickupOption}>
@@ -1179,184 +1221,118 @@ const AddressListPage = () => {
                     />
                   </div>
 
-                  <div
-                    className={styles.inputGroup}
-                    style={{ marginTop: "10px" }}
-                  >
-                    <label>
-                      Сканування документів · PDF або фото (до 10 сторінок разом)
-                    </label>
-
-                    <input
-                      type="file"
-                      id="multiCameraInput"
-                      multiple
-                      accept="image/*,application/pdf,.pdf"
-                      style={{ display: "none" }}
-                      onChange={handleFilesSelected}
-                    />
-
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: "10px",
-                        flexWrap: "wrap",
-                        alignItems: "center",
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          document.getElementById("multiCameraInput").click()
-                        }
-                        className={commonStyles.buttonSecondary}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "6px",
-                        }}
-                      >
-                        <FaPlus /> Додати PDF або фото
-                      </button>
-
-                      {selectedFilesToScan.length > 0 && (
-                        <button
-                          type="button"
-                          disabled={isScanning}
-                          onClick={() => handleRunScan(setFieldValue)}
-                          className={commonStyles.buttonPrimary}
-                          style={{ backgroundColor: "#10b981", color: "#fff" }}
-                        >
-                          {isScanning
-                            ? "Scanning..."
-                            : `🚀 Запустити сканування (${selectedFilesToScan.length})`}
-                        </button>
+                  {values.scan_review && (
+                    <section className={styles.scanReview} aria-labelledby="scan-review-title">
+                      <h3 id="scan-review-title">Результати сканування</h3>
+                      {values.scan_review.printedLaborTotal != null && (
+                        <p>Підсумок робіт в ордері · {formatScanCurrency.format(values.scan_review.printedLaborTotal)}</p>
                       )}
-                    </div>
-
-                    {selectedFilesToScan.length > 0 && (
-                      <div
-                        style={{
-                          display: "flex",
-                          gap: "10px",
-                          flexWrap: "wrap",
-                          marginTop: "10px",
-                        }}
-                      >
-                        {selectedFilesToScan.map((file, idx) => (
-                          <div
-                            key={idx}
-                            style={{
-                              position: "relative",
-                              width: "80px",
-                              height: "80px",
-                              border: "1px solid #ccc",
-                              borderRadius: "6px",
-                              overflow: "hidden",
-                              background: "#f3f4f6",
+                      {values.scan_review.recognizedLaborTotal != null && (
+                        <p>Сума розпізнаних трудових рядків · {formatScanCurrency.format(values.scan_review.recognizedLaborTotal)}</p>
+                      )}
+                      {values.scan_review.dateEnd && <p>Кінцева дата в ордері · {values.scan_review.dateEnd}</p>}
+                      {values.pending_work_types.some((row) => row.category === "material" || row.category === "accessory") && (
+                        <p>Матеріали й комплектуючі за замовчуванням не імпортуються як роботи.</p>
+                      )}
+                      {values.pending_work_types.length > 0 ? (
+                        <ul className={styles.scanRows}>
+                          {values.pending_work_types.map((row, index) => {
+                            const rowPath = "pending_work_types[" + index + "]";
+                            return (
+                              <li key={index}>
+                                <label className={styles.scanInclude}>
+                                  <input
+                                    type="checkbox"
+                                    aria-label={"Зберегти рядок " + (index + 1)}
+                                    checked={!row.excluded}
+                                    onChange={(event) => setFieldValue(rowPath + ".excluded", !event.target.checked)}
+                                  />
+                                  <span>
+                                    {row.categoryLabel}{row.quantityLabel && " · " + row.quantityLabel}
+                                    {(row.rate != null || row.sources?.length > 0) && (
+                                      <small className={styles.scanRowEvidence}>
+                                        {[
+                                          row.rate != null ? "Ставка " + formatScanCurrency.format(row.rate) : "",
+                                          scanSourceLocation(row.sources?.[0]),
+                                        ].filter(Boolean).join(" · ")}
+                                      </small>
+                                    )}
+                                  </span>
+                                </label>
+                                <label>
+                                  <span>Назва</span>
+                                  <Field aria-label={"Назва рядка " + (index + 1)} name={rowPath + ".name"} disabled={row.excluded} className={styles.formInput} />
+                                  <ErrorMessage name={rowPath + ".name"} component="span" className={styles.errorMessage} />
+                                </label>
+                                <label>
+                                  <span>Сума ($)</span>
+                                  <input
+                                    aria-label={"Сума рядка " + (index + 1)}
+                                    inputMode="decimal"
+                                    className={styles.formInput}
+                                    disabled={row.excluded}
+                                    value={row.amountEdit ?? scannedRowAmount(row) ?? ""}
+                                    onChange={(event) => setFieldValue(rowPath + ".amountEdit", event.target.value)}
+                                  />
+                                  <ErrorMessage name={rowPath + ".amountEdit"} component="span" className={styles.errorMessage} />
+                                </label>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : <p>Сканер не знайшов рядків в ордері.</p>}
+                      {values.scan_review.plannedArea !== null && !String(values.planned_sqft).trim() && (
+                        <div className={styles.scanAreaSuggestion}>
+                          <button
+                            type="button"
+                            className={commonStyles.buttonSecondary}
+                            onClick={() => {
+                              const area = String(values.scan_review.plannedArea);
+                              setValues((current) => ({
+                                ...current,
+                                planned_sqft: area,
+                                scan_review: {
+                                  ...current.scan_review,
+                                  appliedFields: { ...current.scan_review.appliedFields, planned_sqft: area },
+                                },
+                              }));
                             }}
                           >
-                            <img
-                              src={URL.createObjectURL(file)}
-                              alt="preview"
-                              style={{
-                                width: "100%",
-                                height: "100%",
-                                objectFit: "cover",
-                              }}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveFile(idx)}
-                              style={{
-                                position: "absolute",
-                                top: "2px",
-                                right: "2px",
-                                background: "rgba(0,0,0,0.6)",
-                                color: "#fff",
-                                border: "none",
-                                borderRadius: "50%",
-                                width: "20px",
-                                height: "20px",
-                                fontSize: "10px",
-                                cursor: "pointer",
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                              }}
-                            >
-                              ✕
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div
-                    style={{
-                      display: "flex",
-                      gap: "10px",
-                      marginTop: "10px",
-                      flexWrap: "wrap",
-                    }}
-                  >
-                    {values.scanned_files_array &&
-                    values.scanned_files_array.length > 0 ? (
-                      <div
-                        className={styles.inputGroup}
-                        style={{ width: "100%" }}
-                      >
-                        <label>
-                          Original Scanned Documents (
-                          {values.scanned_files_array.length})
-                        </label>
-                        <div
-                          style={{
-                            display: "flex",
-                            gap: "10px",
-                            flexWrap: "wrap",
-                            marginTop: "8px",
-                          }}
-                        >
-                          {values.scanned_files_array.map((url, idx) => (
-                            <img
-                              key={idx}
-                              src={url}
-                              alt={`Original Scanned ${idx + 1}`}
-                              style={{
-                                height: "120px",
-                                width: "120px",
-                                objectFit: "cover",
-                                borderRadius: "8px",
-                                border: "1px solid var(--color-border)",
-                                backgroundColor: "#fff",
-                              }}
-                            />
-                          ))}
+                            Заповнити планову площу · {formatSquareFeet(values.scan_review.plannedArea)}
+                          </button>
+                          <small>
+                            Джерело площі · {values.scan_review.plannedAreaSource.name}
+                            {scanSourceLocation(values.scan_review.plannedAreaSource) && " · " + scanSourceLocation(values.scan_review.plannedAreaSource)}
+                          </small>
                         </div>
-                      </div>
-                    ) : values.original_photo_url ? (
-                      <div className={styles.inputGroup} style={{ flex: 1 }}>
-                        <label>Original Document</label>
-                        <img
-                          src={values.original_photo_url}
-                          alt="Scanned Document"
-                          className={styles.previewImageDoc}
-                        />
-                      </div>
-                    ) : null}
-                  </div>
+                      )}
+                      {values.scan_review.issues.length > 0 && (
+                        <ul className={styles.scanIssues}>
+                          {values.scan_review.issues.map((issue) => <li key={issue}>{issue}</li>)}
+                        </ul>
+                      )}
+                      {values.pending_work_types.length > 0 && values.pending_work_types.every((row) => row.excluded) && (
+                        <p>Ви виключили всі рядки. Проєкт буде збережено без робіт.</p>
+                      )}
+                      {(values.scan_review.needsReview || values.pending_work_types.every((row) => row.excluded)) && (
+                        <>
+                          <label className={styles.pickupOption}>
+                            <Field type="checkbox" name="scan_confirmed" aria-describedby="scan-confirmation-error" />
+                            <span>Я звірив поля й розпізнані рядки з ордером.</span>
+                          </label>
+                          <ErrorMessage name="scan_confirmed" id="scan-confirmation-error" component="div" className={styles.errorMessage} />
+                        </>
+                      )}
+                    </section>
+                  )}
 
-                  <div
-                    style={{
-                      display: "flex",
-                      gap: "12px",
-                      marginTop: "16px",
-                      width: "100%",
-                      flexWrap: "wrap",
-                    }}
-                  >
+                  {values.scan_originals.length > 0 && (
+                    <p className={styles.projectFormHelp}>
+                      Оригінали, які буде прикріплено до проєкту · {values.scan_originals.map((file) => file.name).join(", ")}
+                    </p>
+                  )}
+
+                  <div className={styles.formFooter}>
                     <input
                       type="file"
                       id="additionalPhotoInput"
@@ -1373,14 +1349,6 @@ const AddressListPage = () => {
                       }
                       className={commonStyles.buttonSecondary}
                       disabled={isSubmitting}
-                      style={{
-                        flex: 1,
-                        minWidth: "120px",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: "8px",
-                      }}
                     >
                       + Add Extra File
                     </button>
@@ -1389,14 +1357,6 @@ const AddressListPage = () => {
                       type="submit"
                       className={commonStyles.buttonPrimary}
                       disabled={isSubmitting || isScanning}
-                      style={{
-                        flex: 2,
-                        minWidth: "200px",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: "8px",
-                      }}
                     >
                       <FaPlus aria-hidden="true" /> {isSubmitting ? "Saving Project…" : "Save Project"}
                     </button>
@@ -1414,40 +1374,19 @@ const AddressListPage = () => {
             </div>
           ) : addresses.length > 0 ? (
             <div className={styles.listContainer}>
-              {groupedAddresses.today.length > 0 && (
-                <div className={styles.dayGroup}>
-                  <div
-                    className={styles.sectionHeader}
-                    style={{ borderLeft: "4px solid var(--color-primary)" }}
-                  >
-                    Today Projects ({groupedAddresses.today.length})
-                  </div>
-                  {renderAddressList(groupedAddresses.today)}
-                </div>
-              )}
-              {groupedAddresses.tomorrow.length > 0 && (
-                <div className={styles.dayGroup}>
-                  <div className={styles.sectionHeader}>
-                    Tomorrow Projects ({groupedAddresses.tomorrow.length})
-                  </div>
-                  {renderAddressList(groupedAddresses.tomorrow)}
-                </div>
-              )}
-              {groupedAddresses.upcoming.map((chunk) => (
-                <div key={chunk.label} className={styles.dayGroup}>
-                  <div className={styles.sectionHeader}>
-                    Upcoming: {chunk.label} ({chunk.items.length})
-                  </div>
-                  {renderAddressList(chunk.items)}
-                </div>
-              ))}
-              {groupedAddresses.past.map((chunk) => (
-                <div key={chunk.label} className={styles.dayGroup}>
-                  <div className={styles.sectionHeader}>
-                    Past: {chunk.label} ({chunk.items.length})
-                  </div>
-                  {renderAddressList(chunk.items)}
-                </div>
+              {[
+                { label: "Today", items: groupedAddresses.today, today: true },
+                { label: "Tomorrow", items: groupedAddresses.tomorrow },
+                ...groupedAddresses.upcoming.map((group) => ({ ...group, label: "Upcoming · " + group.label, upcoming: true })),
+                ...groupedAddresses.past.map((group) => ({ ...group, label: "Past · " + group.label })),
+              ].filter(({ items }) => items.length > 0).map(({ label, items, today, upcoming }) => (
+                <section key={label} className={styles.dayGroup}>
+                  <h2 className={[styles.sectionHeader, today && styles.todayGroup, upcoming && styles.upcomingGroup].filter(Boolean).join(" ")}>
+                    {label}
+                    <span className={styles.groupCount} aria-label={items.length + " projects"}>{items.length}</span>
+                  </h2>
+                  {renderAddressList(items)}
+                </section>
               ))}
               {hasMore && (
                 <div style={{ textAlign: "center", padding: "20px" }}>
@@ -1463,7 +1402,7 @@ const AddressListPage = () => {
             </div>
           ) : (
             <EmptyState
-              message={`No ${projectTab.toLowerCase()}es found matching your criteria.`}
+              message={`No ${projectTab === "Service" ? "services" : "addresses"} found matching your criteria.`}
             />
           )}
         </div>
@@ -1471,5 +1410,17 @@ const AddressListPage = () => {
     </div>
   );
 };
+
+function ScanPhotoPreview({ file }) {
+  const [src, setSrc] = useState("");
+
+  useEffect(() => {
+    const url = URL.createObjectURL(file);
+    setSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  return src ? <img src={src} alt={file.name} className={styles.scanPhotoPreview} /> : null;
+}
 
 export default AddressListPage;

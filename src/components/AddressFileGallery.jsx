@@ -34,7 +34,7 @@ export default function AddressFileGallery({ files, bucket, onDelete, onImageCli
               </div>
               <div className={styles.mediaCaption}>
                 <span className={styles.mediaName} title={name}>{name}</span>
-                <DeleteFileButton file={photo} onDelete={onDelete} />
+                {onDelete && <DeleteFileButton file={photo} onDelete={onDelete} />}
               </div>
             </li>;
           })}
@@ -54,7 +54,7 @@ export default function AddressFileGallery({ files, bucket, onDelete, onImageCli
             <StorageLink bucket={bucket} href={file} target="_blank" rel="noopener noreferrer"
               className={styles.mediaName} title={name}>{name}</StorageLink>
             <span className={styles.documentType}>{type}</span>
-            <DeleteFileButton file={file} onDelete={onDelete} />
+            {onDelete && <DeleteFileButton file={file} onDelete={onDelete} />}
           </li>;
         })}
       </ul>}

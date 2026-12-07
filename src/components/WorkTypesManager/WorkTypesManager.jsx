@@ -1,8 +1,9 @@
 import CrewEditor from "./CrewEditor";
+import CreateServiceDialog from "./CreateServiceDialog";
 import { maxCustomWorkNameLength, workDisplayName } from "../../utils/workDetails.js";
 // src/components/WorkTypesManager/WorkTypesManager.jsx
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../../supabaseClient";
 import toast from "react-hot-toast";
 import styles from "./WorkTypesManager.module.css";
@@ -13,6 +14,7 @@ import {
   FaInfoCircle,
   FaCopy,
   FaRegCommentDots,
+  FaWrench,
 } from "react-icons/fa";
 import { useAdminLists } from "../../hooks/useAdminLists";
 import {
@@ -119,8 +121,12 @@ const SearchableSelect = ({ options, value, customName, onChange, onCustomName, 
   );
 };
 
-const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, suggestedWorkDate = "" }) => {
+const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, suggestedWorkDate = "", quickWorkIds = null }) => {
   const { hash } = useLocation();
+  const navigate = useNavigate();
+  const [serviceWork, setServiceWork] = useState(null);
+  const canOpenService = addressData?.project_type === "Address";
+  const serviceAvailable = canOpenService && Object.hasOwn(addressData, "source_work_type_id");
   const managerRef = useRef(null);
   const [workTypes, setWorkTypes] = useState([]);
   const saving = useRef(new Set());
@@ -132,6 +138,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
   const { workTypeTemplates, loading: listsLoading } = useAdminLists("workTypeTemplates");
   const customNamesAvailable = Object.hasOwn(addressData ?? {}, "planned_sqft");
   const [loading, setLoading] = useState(true);
+  const [quickSaved, setQuickSaved] = useState([]);
 
   const [visibleNoteIds, setVisibleNoteIds] = useState({});
 
@@ -159,7 +166,8 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
         if (workTypesRes.error) throw workTypesRes.error;
         if (peopleRes.error) throw peopleRes.error;
 
-        setWorkTypes(workTypesRes.data);
+        const rows = workTypesRes.data ?? [];
+        setWorkTypes(quickWorkIds ? rows.filter(work => quickWorkIds.includes(work.id) && work.person_id == null) : rows);
         setPeople(peopleRes.data);
       } catch (error) {
         toast.error("Failed to load work types.");
@@ -170,7 +178,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
     };
 
     fetchData();
-  }, [addressId]);
+  }, [addressId, quickWorkIds]);
 
   const sendNotification = async (personId) => {
     if (!personId || !addressData?.address || !addressData?.date) {
@@ -336,8 +344,9 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
     try {
       const invoiceSaved = await updateWorkTypeAndInvoice(updatePayload, () => {
         workSaved = true;
+        if (quickWorkIds) setQuickSaved(previous => [...previous, id]);
         refreshAfterSave();
-      }, { syncInvoice });
+      }, { syncInvoice, skipUnpricedInvoice: Boolean(addressData?.service_request_id), assignUnassigned: Boolean(quickWorkIds) });
       if (invoiceSaved) {
         toast.success(syncInvoice ? "Work type & invoice updated successfully!" : "Work name updated successfully!");
       } else if (workSaved) {
@@ -389,15 +398,63 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
     return [...workTypeTemplates, { id, name }];
   };
 
-  if (loading || listsLoading) return <p>Loading work types...</p>;
+  if (loading || (!quickWorkIds && listsLoading)) return <p role="status">Завантаження робіт…</p>;
+
+  if (quickWorkIds) {
+    const available = people.filter(person => person.status === "active");
+    const pending = workTypes.filter(work => !quickSaved.includes(work.id));
+    return (
+      <div className={styles.quickAssignments}>
+        {pending.length ? pending.map(work => {
+          const name = workDisplayName(work, "Робота");
+          return (
+            <form key={work.id} className={styles.quickAssignmentRow} onSubmit={event => {
+              event.preventDefault();
+              if (work.person_id) runOnce(work.id, () => handleUpdateWorkType(work.id));
+            }}>
+              <label htmlFor={`quick-worker-${work.id}`}>{name}</label>
+              <select id={`quick-worker-${work.id}`} name="person_id" className={styles.selectWorker}
+                value={work.person_id || ""} onChange={event => handleInputChange(event, work.id)}>
+                <option value="">{available.length ? "Вибрати працівника" : "Немає активних працівників"}</option>
+                {available.map(person => <option value={person.id} key={person.id}>{person.name}</option>)}
+              </select>
+              <button type="submit" className={styles.quickAssignButton} disabled={!work.person_id}>Призначити</button>
+            </form>
+          );
+        }) : <p role="status">{quickSaved.length ? "Призначення збережено." : "Немає доступних непризначених робіт."}</p>}
+      </div>
+    );
+  }
 
   return (
     <div ref={managerRef} className={styles.container}>
+      {canOpenService && serviceWork && (
+        <CreateServiceDialog
+          workId={serviceWork.id}
+          available={serviceAvailable}
+          workName={workDisplayName(serviceWork, "Робота")}
+          address={addressData.address}
+          people={people}
+          onClose={() => setServiceWork(null)}
+          onCreated={serviceId => {
+            setServiceWork(null);
+            refreshAfterSave();
+            toast.success("Сервіс створено.");
+            navigate("/address/" + serviceId);
+          }}
+        />
+      )}
       <div className={styles.workTypeList}>
         {workTypes.map((wt) => {
           const selected = focusWorkId != null
             ? String(wt.id) === String(focusWorkId)
             : hash === "#work-date-" + wt.id;
+          const serviceAction = canOpenService && (
+            <button type="button" className={styles.createServiceButton} onClick={() => setServiceWork(wt)}
+              aria-label={"Створити сервіс: " + workDisplayName(wt, "робота")}>
+              <FaWrench aria-hidden="true" /> Створити сервіс
+            </button>
+          );
           return (
           <div key={wt.id} className={selected ? styles.selectedWork + " " + styles.workTypeBlock : styles.workTypeBlock}>
             {selected && <span className={styles.selectedWorkLabel}>Вибрана робота</span>}
@@ -490,8 +547,11 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
               </div>
             </div>
 
-            {import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true" && (
-              <CrewEditor work={wt} people={people} suggestedWorkDate={suggestedWorkDate} onSaved={refreshAfterSave} />
+            {import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true" ? (
+              <CrewEditor work={wt} people={people} suggestedWorkDate={suggestedWorkDate} onSaved={refreshAfterSave}
+                serviceAction={serviceAction} />
+            ) : serviceAction && (
+              <div className={styles.serviceRow}>{serviceAction}</div>
             )}
 
             {/* РЕДАГУВАННЯ ДВОХ ТИПІВ НОТАТОК */}
