@@ -106,7 +106,12 @@
   background: var(--color-primary);
   color: var(--color-secondary);
 }
-.adminNoteSave:hover { background: var(--color-primary-hover); }
+.adminNoteSave:hover:not(:disabled) { background: var(--color-primary-hover); }
+.adminNoteSave:disabled { opacity: .6; cursor: default; }
+.adminNote .adminNoteHint { margin: 0; color: var(--color-text-secondary); font-size: .82rem; }
+.attachedWorkNotes { margin-top: 16px; }
+.attachedWorkNotes h4 { margin: 0 0 5px; }
+.attachedWorkNoteText { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 
 /* --- ВЕРХНІЙ ЗАГОЛОВОК --- */
 .topHeader {

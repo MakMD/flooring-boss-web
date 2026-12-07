@@ -11,6 +11,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import PhotoUploader from "../components/PhotoUploader/PhotoUploader";
 import WorkerDailyReport from "../components/WorkerDailyReport";
+import WorkerTaskNoteEditor, { WorkerTaskNotes } from "../components/WorkerTaskNoteEditor";
 import WorkerCalendar from "../components/WorkerCalendar";
 import WorkerReference, { BuilderInstructionContent } from "../components/WorkerReference";
 import WorkerNotifications from "../components/WorkerNotifications";
@@ -26,10 +27,8 @@ import {
   FaCheckDouble,
   FaCopy,
   FaWrench,
-  FaInfoCircle,
   FaBuilding,
   FaCalendarAlt,
-  FaSave,
   FaFileAlt,
   FaFileImage,
   FaFilePdf,
@@ -106,8 +105,6 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     photosBefore: [],
     photosAfter: [],
   });
-
-  const [adminNote, setAdminNote] = useState("");
 
   const [profile, setProfile] = useState(emptyProfile);
   const [documents, setDocuments] = useState(null);
@@ -450,7 +447,6 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   };
   const loadTaskData = (task, day, notificationId) => {
     setOpenedWork({ task, day });
-    setAdminNote(task.admin_note || "");
     markTaskNotificationsAsRead(task, notificationId);
 
     const draftKey = `draft_${targetAuthId}_${task.id}`;
@@ -594,20 +590,11 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     }
   };
 
-  const saveAdminNote = async () => {
-    if (!selectedTask || !isAdminView) return;
-    try {
-      const { error } = await supabase
-        .from("work_types")
-        .update({ admin_note: adminNote })
-        .eq("id", selectedTask.id);
-
-      if (error) throw error;
-      toast.success("Нотатку збережено");
-      fetchMyTasks();
-    } catch (error) {
-      toast.error("Помилка збереження: " + error.message);
-    }
+  const updateAttachedNote = (workId, note) => {
+    setMyTasks(tasks => tasks.map(task => task.id === workId ? { ...task, admin_note: note } : task));
+    setOpenedWork(current => current?.task.id === workId
+      ? { ...current, task: { ...current.task, admin_note: note } }
+      : current);
   };
 
   const getPageTitle = () => {
@@ -815,42 +802,13 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                           <p className={styles.instructionsEmpty}>Окремих інструкцій до цієї роботи ще немає.</p>
                         )}
 
-                      {/* НОТАТКА ДЛЯ ПРАЦІВНИКА (РЕДАГУВАННЯ ТА ПЕРЕГЛЯД) */}
-                      {isAdminView ? (
-                        <div className={styles.adminNote}>
-                          <label className={styles.sectionLabel} htmlFor="worker-preview-note">
-                            <FaInfoCircle aria-hidden="true" /> Нотатка для працівника
-                          </label>
-                          <textarea
-                            id="worker-preview-note"
-                            className={styles.textarea}
-                            value={adminNote}
-                            onChange={(e) => setAdminNote(e.target.value)}
-                            placeholder="Нотатка буде видима працівнику"
-                          />
-                          <button type="button" onClick={saveAdminNote} className={styles.adminNoteSave}>
-                            <FaSave aria-hidden="true" /> Зберегти нотатку
-                          </button>
-                        </div>
-                      ) : selectedTask.admin_note &&
-                        selectedTask.admin_note.trim() !== "" ? (
-                        <div
-                          className={styles.managerNoteBox}
-                          style={{ marginTop: "16px" }}
-                        >
-                          <div className={styles.managerNoteHeader}>
-                            <FaInfoCircle /> Нотатка від менеджера:
-                          </div>
-                          <div
-                            style={{
-                              whiteSpace: "pre-wrap",
-                              lineHeight: "1.5",
-                            }}
-                          >
-                            {selectedTask.admin_note}
-                          </div>
-                        </div>
-                      ) : null}
+                      <WorkerTaskNotes note={selectedTask.admin_note} />
+                      {isAdminView && user?.id && (
+                        <WorkerTaskNoteEditor key={selectedTask.id} workId={selectedTask.id}
+                          draftKey={`flooring-boss:work-note-draft:${user.id}:${adminViewPersonId}:${selectedTask.id}`}
+                          attachedNote={selectedTask.admin_note}
+                          onAttached={note => updateAttachedNote(selectedTask.id, note)} />
+                      )}
                     </div>
                   </div>
 
