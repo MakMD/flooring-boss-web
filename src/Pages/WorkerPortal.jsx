@@ -11,6 +11,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import PhotoUploader from "../components/PhotoUploader/PhotoUploader";
 import WorkerDailyReport from "../components/WorkerDailyReport";
+import WorkerWorkTime from "../components/WorkerWorkTime";
 import WorkerTaskNoteEditor, { WorkerTaskNotes } from "../components/WorkerTaskNoteEditor";
 import WorkerCalendar from "../components/WorkerCalendar";
 import WorkerReference, { BuilderInstructionContent } from "../components/WorkerReference";
@@ -76,6 +77,10 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   const [myTasks, setMyTasks] = useState([]);
   const taskRequest = useRef(0);
   const [openedWork, setOpenedWork] = useState(null);
+  const [recordedTime, setRecordedTime] = useState(null);
+  const receiveWorkTime = useCallback((workId, day, workerId, entry) => {
+    setRecordedTime({ key: [workerId, workId, day].join("/"), entry });
+  }, []);
   const selectedTask = openedWork?.task;
   const workDay = openedWork?.day;
   const taskTrigger = useRef(null);
@@ -611,8 +616,10 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   };
 
   const localToday = assignmentWindow().today;
-  const showDailyReport = taskIsOpen && (dailyReportsEnabled || dailyReportPreview) &&
-    Boolean(targetAuthId) && workerTaskOnDay(selectedTask, workDay);
+  const assignedWorkDay = taskIsOpen && Boolean(targetAuthId) && workerTaskOnDay(selectedTask, workDay);
+  const showDailyReport = assignedWorkDay && (dailyReportsEnabled || dailyReportPreview);
+  const workSessionKey = [targetAuthId, selectedTask?.id, workDay].join("/");
+  const workTimeEntry = recordedTime?.key === workSessionKey ? recordedTime.entry : null;
 
   const openDailyReport = () => {
     const section = dailyReportSection.current;
@@ -774,6 +781,17 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                     )}
                   </div>
 
+                  {assignedWorkDay && <WorkerWorkTime
+                    key={workSessionKey}
+                    workId={selectedTask.id}
+                    workerId={targetAuthId}
+                    day={workDay}
+                    editable={!isAdminView && workDay <= localToday}
+                    scheduledForLater={workDay > localToday}
+                    adminPreview={isAdminView}
+                    onLoad={receiveWorkTime}
+                    onReport={showDailyReport ? openDailyReport : undefined} />}
+
                   {teamForTask?.length > 0 && (
                     <p className={styles.detailTeam}><strong>Колеги в цей день</strong> {teamForTask.join(", ")}</p>
                   )}
@@ -844,11 +862,12 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                     <div id="worker-task-daily-report" ref={dailyReportSection} tabIndex={-1}
                       className={styles.dailyReportTarget}>
                       <WorkerDailyReport
-                        key={[targetAuthId, selectedTask.id, workDay].join("/")}
+                        key={workSessionKey}
                         workId={selectedTask.id}
                         day={workDay}
                         workerId={targetAuthId}
                         issuedTools={profile.tools_notes}
+                        workTime={workTimeEntry}
                         preview={dailyReportPreview}
                         editable={!isAdminView && workDay <= localToday}
                       />

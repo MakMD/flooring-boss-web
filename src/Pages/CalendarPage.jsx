@@ -7,7 +7,7 @@ import { hasCrew } from "../utils/workAssignments.js";
 import { readWithCustomWorkName } from "../utils/workDetails.js";
 import CalendarPreview from "../components/CalendarPreview.jsx";
 import CalendarDayRow from "../components/CalendarDayRow.jsx";
-import { calendarDayPeople, calendarDayProjects, calendarWorkSummary, calendarPrintPersonName, calendarProjectStatus, calendarWorkRows, groupCalendarDayWorks } from "../utils/calendarWork.js";
+import { calendarDayPeople, calendarDayProjects, calendarWorkSummary, calendarPrintPersonName, calendarProjectStatus, calendarWorkRows, groupCalendarDayWorks, groupDayPeopleByAddress } from "../utils/calendarWork.js";
 import { uk } from "date-fns/locale";
 import { Link } from "react-router-dom";
 import DatePicker from "react-datepicker";
@@ -502,10 +502,7 @@ function DayPeopleOverview({ people, error, addressOpen, onOpen, onRetry }) {
   const [open, setOpen] = useState(true);
   useEffect(() => { if (addressOpen) setOpen(true); }, [addressOpen]);
   const [expandedPerson, setExpandedPerson] = useState(null);
-  const groups = people && [
-    { label: "З роботами", people: people.filter(person => person.workCount > 0) },
-    { label: "Без робіт", people: people.filter(person => person.workCount === 0) },
-  ];
+  const groups = people && groupDayPeopleByAddress(people);
 
   return <aside className={styles.dayPeople} aria-label="Завантаження працівників">
     <h2>
@@ -521,23 +518,24 @@ function DayPeopleOverview({ people, error, addressOpen, onOpen, onRetry }) {
         : !groups ? <p className={styles.dayPeopleMessage} role="status">Завантаження…</p>
           : people.length === 0 ? <p className={styles.dayPeopleMessage}>У списку немає активних працівників.</p>
             : <div className={styles.dayPeopleList} role="region" aria-label="Працівники та кількість робіт" tabIndex={0}>
-              {groups.map(group => <section className={styles.dayPeopleGroup} key={group.label}>
+              {groups.map(group => <section className={styles.dayPeopleGroup} key={group.key}>
                 <h3>{group.label} <span>{group.people.length}</span></h3>
                 {group.people.length > 0 && <ul aria-label={group.label}>
                   {group.people.map(({ id, name, workCount, entries }) => {
                     const personName = name || "Ім’я недоступне";
-                    const expanded = expandedPerson === id;
-                    const previewId = `calendar-person-works-${id}`;
+                    const selection = JSON.stringify([group.key, id]);
+                    const expanded = expandedPerson === selection;
+                    const previewId = `calendar-person-works-${encodeURIComponent(selection)}`;
                     return <li className={styles.dayPeopleItem} key={id}>
                       {workCount > 0 ? <>
                         <button type="button" className={styles.dayPeopleToggle} aria-expanded={expanded}
-                          aria-controls={previewId} onClick={() => setExpandedPerson(expanded ? null : id)}>
+                          aria-controls={previewId} onClick={() => setExpandedPerson(expanded ? null : selection)}>
                           <span>{personName}</span>
                           <span className={styles.dayPeopleCount}>Робіт: {workCount}</span>
                           <FaChevronDown className={styles.dayPeopleChevron} aria-hidden="true" />
                         </button>
                         <ul id={previewId} className={styles.dayPeoplePreview} hidden={!expanded} aria-label={`Роботи: ${personName}`}>
-                          {expanded && entries.map(({ project, work }) => <li key={work.id}>
+                          {expanded && entries.map(({ project, work }) => <li key={`${project.id}-${work.id}`}>
                             <Link to={`/address/${project.id}#work-date-${work.id}`}
                               onClick={click => {
                                 if (click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return;

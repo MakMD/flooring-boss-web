@@ -387,7 +387,7 @@
 .dayJobsToggle:hover { background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface)); }
 .dayAllocation {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(300px, 28%, 400px);
+  grid-template-columns: minmax(0, 1fr) clamp(230px, 22%, 310px);
   grid-template-areas: "unassigned people";
   align-items: start;
   gap: 14px;
@@ -459,7 +459,8 @@
   color: var(--color-text-secondary);
   font-size: .78rem;
 }
-.dayPeopleGroup h3 > span {
+.dayPeopleGroup h3 { overflow-wrap: anywhere; }
+.dayPeopleGroup h3 > span { flex: none;
   min-width: 24px;
   padding: 2px 6px;
   border-radius: 6px;

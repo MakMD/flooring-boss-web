@@ -5,7 +5,7 @@
   align-items: flex-start;
   min-height: calc(100vh - 64px);
   min-height: calc(100dvh - 64px);
-  background-color: #f5f5f5;
+  background-color: var(--color-background);
   width: 100%;
   padding: 0;
   box-sizing: border-box;
@@ -18,7 +18,7 @@
   max-width: 100%;
   min-height: calc(100vh - 64px);
   min-height: calc(100dvh - 64px);
-  background-color: #f5f5f5;
+  background-color: var(--color-background);
   position: relative;
 }
 
@@ -29,7 +29,7 @@
   height: 100vh;
   color: #666666;
   font-size: 1.1rem;
-  background-color: #f5f5f5;
+  background-color: var(--color-background);
 }
 
 .adminBanner {
@@ -115,18 +115,17 @@
 
 /* --- ВЕРХНІЙ ЗАГОЛОВОК --- */
 .topHeader {
-  background-color: #ffffff;
+  background-color: var(--color-secondary);
   padding: 16px 20px;
   display: flex;
   align-items: center;
-  border-bottom: 1px solid #e0e0e0;
+  border-bottom: 1px solid var(--color-border);
   z-index: 10;
 }
 
 .pageTitle {
-  font-size: 1.4rem;
-  font-weight: 700;
-  color: #222222;
+  font: 750 1.3rem/1.35 var(--font-heading);
+  color: var(--color-text-light);
   margin: 0;
 }
 
@@ -670,11 +669,13 @@ details[open] > .referenceSummary > svg:last-child {
   width: 100%;
   display: flex;
   justify-content: space-around;
-  padding: 12px 0;
-  background-color: #ffffff;
-  border-top: 1px solid #e0e0e0;
+  gap: 4px;
+  padding: 6px 8px;
+  box-sizing: border-box;
+  background-color: var(--color-surface);
+  border-top: 1px solid var(--color-border);
   z-index: 100;
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  padding-bottom: max(6px, env(safe-area-inset-bottom));
 }
 
 .navItem {
@@ -684,15 +685,24 @@ details[open] > .referenceSummary > svg:last-child {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  color: #888888;
+  min-height: 46px;
+  justify-content: center;
+  border-radius: var(--border-radius-md);
+  color: var(--color-text-secondary);
   font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
   flex: 1;
 }
 
-.activeNav {
-  color: #b02a48;
+.navItem:hover, .activeNav {
+  background: color-mix(in srgb, var(--color-primary) 24%, var(--color-surface));
+  color: var(--color-text-primary);
+}
+
+.navItem:focus-visible, .workTimeAction:focus-visible {
+  outline: 2px solid var(--color-primary-hover);
+  outline-offset: 2px;
 }
 
 /* =========================================
@@ -706,12 +716,13 @@ details[open] > .referenceSummary > svg:last-child {
   }
   .portalContainer {
     min-height: auto;
-    height: 85vh;
-    max-height: 850px;
-    max-width: 600px;
-    border-radius: 12px;
-    border: 1px solid #e0e0e0;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+    max-width: 900px;
+    border-radius: var(--border-radius-lg);
+    border: 1px solid var(--color-border);
+    box-shadow: var(--shadow-md);
+  }
+  .portalContainer:not(.adminPreview) .topHeader {
+    border-radius: var(--border-radius-lg) var(--border-radius-lg) 0 0;
   }
   .portalContainer.calendarPortal {
     max-width: none;
@@ -721,14 +732,14 @@ details[open] > .referenceSummary > svg:last-child {
   }
   .contentArea {
     padding: 16px;
-    padding-bottom: 0;
+    overflow: visible;
   }
   .calendarPortal .contentArea {
-    padding: 12px 14px 0;
+    padding: 12px 14px;
   }
   .bottomNav {
-    position: static;
-    border-radius: 0 0 12px 12px;
+    position: sticky;
+    border-radius: 0 0 var(--border-radius-lg) var(--border-radius-lg);
   }
   .projectDetail,
   .calendarTab {
@@ -981,6 +992,75 @@ details[open] > .referenceSummary > svg:last-child {
   object-fit: contain;
 }
 
+.workTime {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin: 14px 0;
+  padding: clamp(12px, 2.5vw, 18px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.workTimeHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.workTimeHeader h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font: 750 1rem/1.35 var(--font-heading);
+}
+
+.workTimeHeader svg { color: var(--color-primary); }
+.workTime p { margin: 0; color: var(--color-text-secondary); font-size: .9rem; }
+.workTime > dl { width: 100%; box-sizing: border-box; margin: 0; }
+
+.workTimeStatus {
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: var(--color-background);
+  font-size: .8rem;
+  font-weight: 650;
+}
+
+.workTimeStatus[data-started="true"] {
+  background: color-mix(in srgb, var(--color-primary) 26%, var(--color-surface));
+}
+
+.workTimeStatus[data-finished="true"] {
+  background: color-mix(in srgb, var(--color-success) 17%, var(--color-surface));
+}
+
+.workTimeAction {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--color-primary-hover);
+  border-radius: var(--border-radius-md);
+  background: var(--color-primary);
+  color: var(--color-secondary);
+  font: 700 .9rem var(--font-main);
+  cursor: pointer;
+}
+
+.workTimeAction:hover:not(:disabled) { background: var(--color-primary-hover); }
+.workTimeAction:disabled { opacity: .65; cursor: not-allowed; }
+.workTimeAction[aria-busy="true"] { cursor: progress; }
+.workTimeError { color: var(--color-text-primary); font-size: .875rem; }
+
+@media (max-width: 530px) {
+  .workTimeAction { width: 100%; }
+}
+
 .workInstruction, .builderBlock {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -1010,14 +1090,14 @@ details[open] > .referenceSummary > svg:last-child {
   min-height: 44px;
   margin-top: 12px;
   padding: 7px 12px;
-  border: 1px solid var(--color-primary-hover);
+  border: 1px solid var(--color-border);
   border-radius: var(--border-radius-md);
-  background: var(--color-primary);
-  color: var(--color-secondary);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
   font: 700 .9rem var(--font-main);
   cursor: pointer;
 }
-.dailyReportJump:hover { background: var(--color-primary-hover); }
+.dailyReportJump:hover { border-color: var(--color-primary-hover); }
 .dailyReportJump:focus-visible, .dailyReportTarget:focus-visible {
   outline: 2px solid var(--color-primary-hover);
   outline-offset: 2px;

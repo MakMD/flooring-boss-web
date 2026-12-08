@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { supabase } from "../supabaseClient";
+import WorkTimeDetails from "./WorkTimeDetails";
 import { StorageImage } from "./StorageMedia";
 import { readCalendarPages } from "../utils/calendarPagination";
 import { formatSquareFeet, readWithCustomWorkName, workDisplayName } from "../utils/workDetails.js";
@@ -99,7 +100,7 @@ function ReportDetails({ report, admin = false }) {
   );
 }
 
-export default function WorkerDailyReport({ workId, day, workerId, editable, issuedTools, preview = false }) {
+export default function WorkerDailyReport({ workId, day, workerId, editable, issuedTools, workTime, preview = false }) {
   const [form, setForm] = useState(blank);
   const [files, setFiles] = useState([]);
   const [loading, setLoading] = useState(!preview);
@@ -217,6 +218,7 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
           Завантажити збережений звіт
         </button>}
       </header>
+      <WorkTimeDetails entry={workTime} />
       {preview && <p className={styles.availability}>
         Перегляд форми. Збереження щоденних звітів у цьому середовищі ще не ввімкнено.
       </p>}
@@ -295,7 +297,7 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
   );
 }
 
-function AddressReportCard({ report }) {
+function AddressReportCard({ report, workTime }) {
   const [expanded, setExpanded] = useState(false);
 
   return (
@@ -307,13 +309,18 @@ function AddressReportCard({ report }) {
         </span>
         <time dateTime={report.report_day}>{report.report_day}</time>
       </summary>
-      {expanded && <ReportDetails report={report} admin />}
+      {expanded && <>
+        <WorkTimeDetails entry={workTime} admin />
+        <ReportDetails report={report} admin />
+      </>}
     </details>
   );
 }
 
 export function AddressWorkerDailyReports({ addressId }) {
   const [reports, setReports] = useState(null);
+  const [times, setTimes] = useState(null);
+  const [timeError, setTimeError] = useState(false);
   const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
 
@@ -321,24 +328,63 @@ export function AddressWorkerDailyReports({ addressId }) {
     if (!enabled || !addressId) return;
     let cancelled = false;
     setReports(null);
+    setTimes(null);
     setError(false);
+    setTimeError(false);
     readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom => supabase.from("worker_daily_updates")
       .select(custom ? workerReportColumns + ", work_types(custom_name)" : workerReportColumns).eq("address_id", addressId)
       .order("report_day", { ascending: false }).order("id").range(from, to)))
       .then(data => { if (!cancelled) setReports(data); })
       .catch(() => { if (!cancelled) setError(true); });
+    readCalendarPages((from, to) => supabase.from("worker_work_time")
+      .select("id, work_type_id, worker_id, worker_name, task_name, work_day, started_at, finished_at")
+      .eq("address_id", addressId).order("work_day", { ascending: false }).order("id").range(from, to))
+      .then(data => { if (!cancelled) setTimes(data); })
+      .catch(loadError => {
+        if (cancelled) return;
+        setTimes([]);
+        setTimeError(!["PGRST205", "42P01"].includes(loadError?.code));
+      });
     return () => { cancelled = true; };
   }, [addressId, reload]);
 
   if (!enabled) return null;
+
+  const timeByReport = new Map();
+  for (const time of times ?? []) {
+    if (time.work_type_id == null) continue;
+    timeByReport.set([time.work_type_id, time.worker_id, time.work_day].join("/"), time);
+  }
+
+  const matchingTime = new Set();
+  const cards = (reports ?? []).map(report => {
+    const time = timeByReport.get([report.work_type_id, report.worker_id, report.report_day].join("/"));
+    if (time) matchingTime.add(time.id);
+    return <AddressReportCard key={report.id} report={report} workTime={time} />;
+  });
+  const standaloneTimes = (times ?? []).filter(time => !matchingTime.has(time.id));
+
   return (
     <div className={styles.adminList}>
       <h4>Daily Progress Reports</h4>
       {error ? <p role="alert">Could not load reports. <button type="button"
         onClick={() => setReload(value => value + 1)}>Retry</button></p> :
         reports === null ? <p role="status">Loading reports…</p> :
-          reports.length === 0 ? <p>No daily progress reports yet.</p> :
-            reports.map(report => <AddressReportCard key={report.id} report={report} />)}
+          cards.length === 0 && standaloneTimes.length === 0 ? <p>No daily progress reports yet.</p> : cards}
+      {timeError && <p role="alert">Could not load recorded work time. <button type="button"
+        onClick={() => setReload(value => value + 1)}>Retry</button></p>}
+      {(reports !== null || error) && standaloneTimes.length > 0 && <>
+        <h4>{error ? "Recorded work time" : "Recorded time awaiting a daily report"}</h4>
+        {standaloneTimes.map(time => (
+          <section key={time.id} className={styles.panel}>
+            <header className={styles.timeCardHeader}>
+              <span className={styles.reportIdentity}><strong>{time.worker_name}</strong><span>{time.task_name}</span></span>
+              <time dateTime={time.work_day}>{time.work_day}</time>
+            </header>
+            <WorkTimeDetails entry={time} admin />
+          </section>
+        ))}
+      </>}
     </div>
   );
 }

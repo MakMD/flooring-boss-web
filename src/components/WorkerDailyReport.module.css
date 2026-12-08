@@ -331,3 +331,32 @@
     grid-column: 1 / -1;
   }
 }
+
+.workTimes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--border-radius-md);
+  background: color-mix(in srgb, var(--color-primary) 13%, var(--color-surface));
+}
+
+.workTimes dt { color: var(--color-text-secondary); font-size: .8rem; }
+.workTimes dd { margin: 3px 0 0; font-size: .9rem; font-weight: 650; }
+.workTimes dd time {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeCardHeader {
+  display: flex;
+  align-items: start;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}

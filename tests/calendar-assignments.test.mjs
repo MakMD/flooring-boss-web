@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { groupDayPeopleByAddress } from '../src/utils/calendarWork.js';
 import { calendarAssignments, assignmentOverview } from '../src/utils/activeAssignments.js';
 
 const task = (id, date, extra = {}) => ({ id, date, person_id: 1, status: 'In Process',
@@ -31,4 +32,21 @@ test('overview counts unique active work rows across days and excludes completed
   assert.deepEqual(result.groups.map(group => [group.date, group.tasks.map(item => item.id)]),
     [[day, [1]], ['2026-11-17', [2]]]);
   assert.equal(assignmentOverview(rows, { start: day, end: day }).count, 1);
+});
+
+test('workers are grouped next to their colleagues by address with separate previews', () => {
+  const work = (project, address, id) => ({ project: { id: project, address }, work: { id } });
+  const people = [
+    { id: 20, name: 'Worker A', workCount: 3, entries: [
+      work(1, '10 Example Avenue', 11), work(2, '10  EXAMPLE Avenue', 12), work(3, '20 Example Avenue', 13),
+    ] },
+    { id: 21, name: 'Worker B', workCount: 1, entries: [work(1, '10 Example Avenue', 11)] },
+    { id: 22, name: 'Worker C', workCount: 0, entries: [] },
+  ];
+  const groups = groupDayPeopleByAddress(people);
+  assert.deepEqual(groups.map(group => group.label), ['10 Example Avenue', '20 Example Avenue', 'Без робіт']);
+  assert.deepEqual(groups.map(group => group.people.map(person => [person.id, person.workCount])),
+    [[[20, 2], [21, 1]], [[20, 1]], [[22, 0]]]);
+  assert.deepEqual(groups[0].people[0].entries.map(({ work }) => work.id), [11, 12]);
+  assert.equal(people[0].workCount, 3);
 });
