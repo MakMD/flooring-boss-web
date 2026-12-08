@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { FaCamera, FaCheckCircle } from "react-icons/fa";
 import toast from "react-hot-toast";
 import { supabase } from "../supabaseClient";
 import WorkTimeDetails from "./WorkTimeDetails";
@@ -8,59 +10,87 @@ import { formatSquareFeet, readWithCustomWorkName, workDisplayName } from "../ut
 import {
   dailyReportPayload,
   workerReportBucket,
-  workerReportColumns,
+  readWorkerDailyReports,
+  selectedPhotoComments,
   workerReportImageTypes,
   workerReportPhotoBytes,
   workerReportPhotoLimit,
   workerReportPhotoKind,
   workerReportPhotoPath,
   workerReportTextFields,
-  workerReportToolLimit,
+  workerReportPhotoCommentLimit,
 } from "../utils/workerDailyReport";
+import { formatWorkerDate } from "../utils/workerDate";
 import styles from "./WorkerDailyReport.module.css";
 
 const enabled = import.meta.env.VITE_ENABLE_WORKER_DAILY_REPORTS === "true";
 const blank = {
   completed_sqft: "", damage: "", materials: "", work_completed: false, sqft_note: "",
   company_tools: [], materials_shortage: false, materials_shortage_note: "",
-  material_photo_paths: [], tools_returned: "", photo_paths: [], revision: 0,
+  material_photo_paths: [], photo_comments: {}, tools_returned: "", photo_paths: [], revision: 0,
 };
 
-function ReportPhotos({ paths, onRemove, disabled }) {
+function PendingPhoto({ file }) {
+  const [url, setUrl] = useState(null);
+  useEffect(() => {
+    const objectUrl = URL.createObjectURL(file);
+    setUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [file]);
+  return url ? <img src={url} alt={file.name} /> : null;
+}
+
+function ReportPhotos({ paths, comments }) {
   return paths.length > 0 && (
     <div className={styles.photos}>
       {paths.map((path, index) => (
-        <div key={path} className={styles.photo}>
+        <figure key={path} className={styles.photo}>
           <StorageImage bucket={workerReportBucket} src={path} alt={"Фото " + (index + 1)} />
-          {onRemove && <button type="button" disabled={disabled} onClick={() => onRemove(path)}
-            aria-label={"Прибрати фото " + (index + 1)}>×</button>}
-        </div>
+          {comments?.[path] && <figcaption>{comments[path]}</figcaption>}
+        </figure>
       ))}
     </div>
   );
 }
 
-function PhotoField({ label, paths, pending, disabled, onAdd, onRemove, onRemovePending, wide }) {
+function PhotoField({ title, paths, pending, comments, onAdd, onRemove, onComment, supportsComments }) {
+  const photos = [...paths.map(path => ({ path })), ...pending];
   return (
-    <div className={wide ? styles.widePhotoField : styles.photoField}>
-      <label className={styles.fileLabel}>{label}
-        <input type="file" accept={Object.keys(workerReportImageTypes).join(",")} multiple onChange={onAdd} />
-      </label>
-      <ReportPhotos paths={paths} disabled={disabled} onRemove={onRemove} />
-      {pending.length > 0 && <ul className={styles.files}>
-        {pending.map(({ path, file }) => <li key={path}>
-          <span>{file.name}</span>
-          <button type="button" onClick={() => onRemovePending(path)}
-            aria-label={"Прибрати " + file.name}>×</button>
-        </li>)}
+    <section className={styles.photoField} aria-label={title}>
+      <div className={styles.photoFieldHeader}>
+        <div className={styles.photoFieldTitle}>
+          <strong>{title}</strong>
+          <span>{photos.length} фото</span>
+        </div>
+        <label className={styles.fileLabel}>
+          <FaCamera aria-hidden="true" /><span>Додати фото</span>
+          <input type="file" aria-label={"Додати фото — " + title}
+            accept={Object.keys(workerReportImageTypes).join(",")} multiple onChange={onAdd} />
+        </label>
+      </div>
+      {photos.length > 0 && <ul className={styles.photoEditor}>
+        {photos.map(({ path, file }, index) => (
+          <li key={path}>
+            {file ? <PendingPhoto file={file} /> :
+              <StorageImage bucket={workerReportBucket} src={path} alt={"Фото " + (index + 1)} />}
+            {supportsComments && <label>Коментар до фото {index + 1}
+              <textarea value={comments[path] ?? ""}
+                onChange={event => onComment(path, event.target.value)}
+                maxLength={workerReportPhotoCommentLimit} rows={2} />
+            </label>}
+            <button type="button" onClick={() => onRemove(path)}
+              aria-label={"Прибрати фото " + (index + 1)}>×</button>
+          </li>
+        ))}
       </ul>}
-    </div>
+    </section>
   );
 }
 
 function ReportDetails({ report, admin = false }) {
   const reportPhotos = report.material_photo_paths ?? [];
   const damagePhotos = reportPhotos.filter(path => workerReportPhotoKind(path) === "damage");
+  const toolPhotos = reportPhotos.filter(path => workerReportPhotoKind(path) === "tools");
   const materialPhotos = reportPhotos.filter(path => workerReportPhotoKind(path) === "materials");
 
   return (
@@ -91,38 +121,43 @@ function ReportDetails({ report, admin = false }) {
         </div>}
       </dl>
       {damagePhotos.length > 0 && <p className={styles.photoHeading}>{admin ? "Floor damage photos" : "Фото пошкоджень підлоги"}</p>}
-      <ReportPhotos paths={damagePhotos} />
+      <ReportPhotos paths={damagePhotos} comments={report.photo_comments} />
+      {toolPhotos.length > 0 && <p className={styles.photoHeading}>{admin ? "Tool photos" : "Фото інструментів"}</p>}
+      <ReportPhotos paths={toolPhotos} comments={report.photo_comments} />
       {materialPhotos.length > 0 && <p className={styles.photoHeading}>{admin ? "Material photos" : "Фото матеріалів"}</p>}
-      <ReportPhotos paths={materialPhotos} />
+      <ReportPhotos paths={materialPhotos} comments={report.photo_comments} />
       {report.photo_paths.length > 0 && <p>{admin ? "Earlier photos" : "Попередні фото"}</p>}
       <ReportPhotos paths={report.photo_paths} />
     </>
   );
 }
 
-export default function WorkerDailyReport({ workId, day, workerId, editable, issuedTools, workTime, preview = false }) {
+export default function WorkerDailyReport({ workId, day, workerId, editable, actionsTarget, preview = false }) {
+  const formId = useId();
   const [form, setForm] = useState(blank);
   const [files, setFiles] = useState([]);
   const [loading, setLoading] = useState(!preview);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [reload, setReload] = useState(0);
   const savePending = useRef(false);
   const uploaded = useRef(new Set());
-  const tools = preview ? [{ name: "", returned: false }] : form.company_tools;
+  const [supportsComments, setSupportsComments] = useState(true);
 
   useEffect(() => {
     if (preview) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
-    supabase.from("worker_daily_updates").select(workerReportColumns)
+    readWorkerDailyReports(columns => supabase.from("worker_daily_updates").select(columns)
       .eq("work_type_id", workId).eq("worker_id", workerId).eq("report_day", day)
-      .maybeSingle().then(({ data, error: loadError }) => {
+      .maybeSingle()).then(({ data, error: loadError, supportsComments }) => {
         if (cancelled) return;
         setError(loadError);
         if (!loadError) {
+          setSupportsComments(supportsComments);
           setForm(data ? { ...blank, ...data } : blank);
           setConflict(false);
         }
@@ -132,11 +167,6 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
   }, [workId, day, workerId, reload, preview]);
 
   const change = (name, value) => setForm(previous => ({ ...previous, [name]: value }));
-  const changeTool = (index, value) => setForm(previous => ({
-    ...previous,
-    company_tools: previous.company_tools.map((tool, position) => position === index ? { ...tool, ...value } : tool),
-  }));
-
   const addFiles = (event, kind) => {
     const selected = Array.from(event.target.files || []);
     event.target.value = "";
@@ -156,13 +186,22 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
   const photoFieldProps = kind => ({
     paths: form.material_photo_paths.filter(path => workerReportPhotoKind(path) === kind),
     pending: files.filter(({ path }) => workerReportPhotoKind(path) === kind),
-    disabled: saving,
+    comments: form.photo_comments,
+    supportsComments,
     onAdd: event => addFiles(event, kind),
-    onRemove: path => setForm(previous => ({
-      ...previous,
-      material_photo_paths: previous.material_photo_paths.filter(item => item !== path),
+    onComment: (path, comment) => setForm(previous => ({
+      ...previous, photo_comments: { ...previous.photo_comments, [path]: comment },
     })),
-    onRemovePending: path => setFiles(previous => previous.filter(item => item.path !== path)),
+    onRemove: path => {
+      setSaved(false);
+      setFiles(previous => previous.filter(item => item.path !== path));
+      setForm(previous => {
+        const comments = { ...previous.photo_comments };
+        delete comments[path];
+        return { ...previous, photo_comments: comments,
+          material_photo_paths: previous.material_photo_paths.filter(item => item !== path) };
+      });
+    },
   });
 
   const save = async (event) => {
@@ -170,8 +209,12 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
     if (preview || !editable || savePending.current || loading || error || conflict) return;
     savePending.current = true;
     setSaving(true);
+    setSaved(false);
     try {
       const payload = dailyReportPayload(form, [...form.material_photo_paths, ...files.map(({ path }) => path)]);
+      if (supportsComments) {
+        payload.photo_comments = selectedPhotoComments(payload.material_photo_paths, form.photo_comments);
+      }
       const bucket = supabase.storage.from(workerReportBucket);
       for (const { path, file } of files) {
         if (uploaded.current.has(path)) continue;
@@ -182,7 +225,7 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
         }
         uploaded.current.add(path);
       }
-      const { data, error: saveError } = await supabase.rpc("save_worker_daily_update_v2", {
+      const { data, error: saveError } = await supabase.rpc(supportsComments ? "save_worker_daily_update_v3" : "save_worker_daily_update_v2", {
         target_work: workId,
         target_day: day,
         expected_revision: form.revision,
@@ -198,7 +241,7 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
       setForm({ ...blank, ...data });
       setFiles([]);
       uploaded.current.clear();
-      toast.success("Щоденний звіт збережено.");
+      setSaved(true);
     } catch (saveError) {
       toast.error(saveError.message);
     } finally {
@@ -207,10 +250,22 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
     }
   };
 
+  const saveControls = (
+    <div className={styles.saveControls}>
+      <div role="status" className={styles.saveConfirmation}>
+        {saved && <span><FaCheckCircle aria-hidden="true" /> Щоденний звіт збережено.</span>}
+      </div>
+      <button type="submit" form={formId} className={styles.save} disabled={saving || conflict || preview}
+        aria-busy={saving}>
+        <FaCheckCircle aria-hidden="true" />{saving ? "Збереження…" : "Зберегти звіт"}
+      </button>
+    </div>
+  );
+
   return (
-    <section className={styles.panel}>
+    <section className={styles.editorPanel}>
       <header className={styles.header}>
-        <div><h3>Щоденний звіт</h3><time dateTime={day}>{day}</time></div>
+        <div><h3>Щоденний звіт</h3><time dateTime={day}>{formatWorkerDate(day)}</time></div>
       {conflict && <button type="button" onClick={() => {
           setFiles([]);
           setReload(value => value + 1);
@@ -218,7 +273,6 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
           Завантажити збережений звіт
         </button>}
       </header>
-      <WorkTimeDetails entry={workTime} />
       {preview && <p className={styles.availability}>
         Перегляд форми. Збереження щоденних звітів у цьому середовищі ще не ввімкнено.
       </p>}
@@ -230,26 +284,12 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
           <button type="button" onClick={() => setReload(value => value + 1)}>Повторити</button>
         </p>
       ) : editable || preview ? (
-        <form className={styles.form} onSubmit={save}>
-          <fieldset disabled={saving || preview} className={styles.fields}>
-            <label className={styles.check}>
-              <input type="checkbox" checked={form.work_completed}
-                onChange={event => change("work_completed", event.target.checked)} />
-              Свою роботу завершено
-            </label>
+        <form id={formId} className={styles.form} onSubmit={save}>
+          <fieldset disabled={saving || preview} className={styles.fields} onChange={() => setSaved(false)}>
             <label>
               Виконана площа за день (ft²)
               <input inputMode="decimal" value={form.completed_sqft ?? ""}
                 onChange={event => change("completed_sqft", event.target.value)} placeholder="0" maxLength={12} />
-            </label>
-            <label>Пошкодження підлоги
-              <textarea value={form.damage} onChange={event => change("damage", event.target.value)}
-                placeholder="Що пошкоджено і де" maxLength={2000} rows={2} />
-            </label>
-            <PhotoField label="Фото пошкоджень підлоги" {...photoFieldProps("damage")} />
-            <label>Примітка до виконаної площі
-              <textarea value={form.sqft_note} onChange={event => change("sqft_note", event.target.value)}
-                placeholder="Де або що виконано" maxLength={2000} rows={2} />
             </label>
             <label className={styles.check}>
               <input type="checkbox" checked={form.materials_shortage}
@@ -261,36 +301,19 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, iss
                 onChange={event => change("materials_shortage_note", event.target.value)}
                 placeholder="Яких матеріалів бракує і скільки" required maxLength={2000} rows={2} />
             </label>}
-            <div className={styles.toolSection} role="group" aria-label="Інструменти компанії">
-              <strong>Інструменти компанії</strong>
-              {issuedTools && <p className={styles.issuedTools}>Видані за профілем: {issuedTools}</p>}
-              {tools.map(({ name, returned }, index) => <div key={index} className={styles.toolRow}>
-                <label>Виданий інструмент
-                  <input value={name} maxLength={120} onChange={event => changeTool(index, { name: event.target.value })} />
-                </label>
-                <label className={styles.check}>
-                  <input type="checkbox" checked={returned} onChange={event => changeTool(index, { returned: event.target.checked })} />
-                  Повернуто
-                </label>
-                <button type="button" aria-label={"Прибрати інструмент " + (index + 1)}
-                  onClick={() => change("company_tools", form.company_tools.filter((_, position) => position !== index))}>×</button>
-              </div>)}
-              <button type="button" disabled={form.company_tools.length >= workerReportToolLimit}
-                onClick={() => change("company_tools", [...form.company_tools, { name: "", returned: false }])}>
-                Додати інструмент
-              </button>
-              {form.tools_returned && <p className={styles.issuedTools}>Попередня примітка: {form.tools_returned}</p>}
+            <div className={styles.photoGroup} role="group" aria-label="Фотозвіт">
+              <h4>Фотозвіт</h4>
+              <PhotoField title="Пошкодження підлоги" {...photoFieldProps("damage")} />
+              <PhotoField title="Інструменти" {...photoFieldProps("tools")} />
+              <PhotoField title="Матеріали" {...photoFieldProps("materials")} />
             </div>
-            <PhotoField label="Фото матеріалів" wide {...photoFieldProps("materials")} />
             {form.photo_paths.length > 0 && <div className={styles.toolSection}>
               <strong>Попередні фото</strong>
               <ReportPhotos paths={form.photo_paths} />
             </div>}
           </fieldset>
           {conflict && <p role="alert">Звіт змінили в іншій сесії. Збережіть свої правки перед оновленням.</p>}
-          <button type="submit" className={styles.save} disabled={saving || conflict || preview}>
-            {saving ? "Збереження…" : "Зберегти звіт"}
-          </button>
+          {editable && !preview && actionsTarget ? createPortal(saveControls, actionsTarget) : saveControls}
         </form>
       ) : form.revision > 0 ? <ReportDetails report={form} /> : <p>Звіту за цей день ще немає.</p>}
     </section>
@@ -307,7 +330,7 @@ function AddressReportCard({ report, workTime }) {
           <strong>{report.worker_name}</strong>
           <span>{workDisplayName(report.work_types, report.task_name)}</span>
         </span>
-        <time dateTime={report.report_day}>{report.report_day}</time>
+        <time dateTime={report.report_day}>{formatWorkerDate(report.report_day)}</time>
       </summary>
       {expanded && <>
         <WorkTimeDetails entry={workTime} admin />
@@ -331,9 +354,9 @@ export function AddressWorkerDailyReports({ addressId }) {
     setTimes(null);
     setError(false);
     setTimeError(false);
-    readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom => supabase.from("worker_daily_updates")
-      .select(custom ? workerReportColumns + ", work_types(custom_name)" : workerReportColumns).eq("address_id", addressId)
-      .order("report_day", { ascending: false }).order("id").range(from, to)))
+    readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom => readWorkerDailyReports(columns => supabase.from("worker_daily_updates")
+      .select(custom ? columns + ", work_types(custom_name)" : columns).eq("address_id", addressId)
+      .order("report_day", { ascending: false }).order("id").range(from, to))))
       .then(data => { if (!cancelled) setReports(data); })
       .catch(() => { if (!cancelled) setError(true); });
     readCalendarPages((from, to) => supabase.from("worker_work_time")
@@ -379,7 +402,7 @@ export function AddressWorkerDailyReports({ addressId }) {
           <section key={time.id} className={styles.panel}>
             <header className={styles.timeCardHeader}>
               <span className={styles.reportIdentity}><strong>{time.worker_name}</strong><span>{time.task_name}</span></span>
-              <time dateTime={time.work_day}>{time.work_day}</time>
+              <time dateTime={time.work_day}>{formatWorkerDate(time.work_day)}</time>
             </header>
             <WorkTimeDetails entry={time} admin />
           </section>

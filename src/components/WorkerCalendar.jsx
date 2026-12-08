@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { addDays, format } from "date-fns";
 import { uk } from "date-fns/locale";
+import { formatWorkerDate } from "../utils/workerDate";
 import { FaCheck, FaChevronLeft, FaChevronRight, FaRegCalendar, FaRegCalendarAlt, FaSearch } from "react-icons/fa";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
@@ -59,13 +60,13 @@ export default function WorkerCalendar({ date, today, tasks, loading, viewMode, 
   const scheduled = available.filter(task => days.some(day => workerTaskOnDay(task, day)));
   const finishedCount = scheduled.filter(completed).length;
   const shown = scheduled.filter(task => filter === "all" || completed(task) === (filter === "completed"));
-  const dayLabel = format(date, "d MMMM yyyy", { locale: uk });
+  const dayLabel = formatWorkerDate(selectedDay);
   const firstDay = calendarDate(days[0]);
   const lastDay = calendarDate(days.at(-1));
   const sameMonth = firstDay.getMonth() === lastDay.getMonth();
   const period = viewMode === "day" ? dayLabel :
     format(firstDay, sameMonth ? "d" : "d MMMM", { locale: uk }) +
-    "–" + format(lastDay, "d MMMM yyyy", { locale: uk });
+    "–" + formatWorkerDate(format(lastDay, "yyyy-MM-dd"));
   const changePeriod = (direction) => onDateChange(addDays(date, direction * (viewMode === "week" ? 7 : 1)));
 
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FaBookOpen, FaBuilding, FaClipboardList, FaChevronDown } from "react-icons/fa";
+import { FaBookOpen, FaBuilding, FaClock, FaClipboardList, FaChevronDown } from "react-icons/fa";
 import { supabase } from "../supabaseClient";
 import styles from "../Pages/WorkerPortal.module.css";
 
@@ -51,6 +51,7 @@ function CompanyRules() {
 
 export default function WorkerReference({ tasks, loading }) {
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const builders = new Map();
   for (const task of tasks) {
     if (!task.builder_name || (!task.builder_instructions?.trim() && !task.builder_instruction_image_url)) continue;
@@ -59,12 +60,23 @@ export default function WorkerReference({ tasks, loading }) {
   }
   const entries = [...builders].sort(([, a], [, b]) => a.builder_name.localeCompare(b.builder_name, "uk"));
 
+  const filtered = entries.filter(([, task]) =>
+    task.builder_name.toLocaleLowerCase("uk").includes(search.trim().toLocaleLowerCase("uk")));
+
   return (
     <details className={styles.referencePanel} onToggle={event => setOpen(event.currentTarget.open)}>
       <summary className={styles.referenceSummary}>
         <FaBookOpen aria-hidden="true" /> Довідка <FaChevronDown aria-hidden="true" />
       </summary>
       {open && <div className={styles.referenceBody}>
+        <section className={styles.referenceSection + " " + styles.referenceGuide}>
+          <h3><FaClock aria-hidden="true" /> Як відмітити роботу</h3>
+          <ol>
+            <li>У вкладці «Робота» відкрийте завдання на потрібний день.</li>
+            <li>На об’єкті натисніть «Почати роботу». Наприкінці натисніть «Завершити роботу».</li>
+            <li>У щоденному звіті вкажіть площу, додайте потрібні фото з коментарями та збережіть звіт.</li>
+          </ol>
+        </section>
         <section className={styles.referenceSection}>
           <h3><FaClipboardList aria-hidden="true" /> Правила компанії</h3>
           <CompanyRules />
@@ -77,7 +89,11 @@ export default function WorkerReference({ tasks, loading }) {
             <p className={styles.profileMuted}>Для ваших робіт поки немає інструкцій білдерів.</p>
           ) : (
             <div className={styles.referenceBuilders}>
-              {entries.map(([key, task]) => (
+              {entries.length > 1 && <label className={styles.referenceSearch}>Пошук білдера
+                <input type="search" value={search} onChange={event => setSearch(event.target.value)} />
+              </label>}
+              {filtered.length === 0 && <p className={styles.profileMuted}>Білдерів за цим запитом немає.</p>}
+              {filtered.map(([key, task]) => (
                 <details key={key} className={styles.referenceBuilder}>
                   <summary className={styles.referenceSummary}>{task.builder_name} <FaChevronDown aria-hidden="true" /></summary>
                   <BuilderInstructionContent task={task} />

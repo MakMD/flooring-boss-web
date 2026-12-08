@@ -1,10 +1,20 @@
+import { formatWorkerDate } from "../utils/workerDate";
 import styles from "./WorkerDailyReport.module.css";
 
-const timeFormat = new Intl.DateTimeFormat("uk-UA", {
-  timeZone: "America/Edmonton", dateStyle: "short", timeStyle: "short",
-});
+const albertaTime = { timeZone: "America/Edmonton" };
+const timeFormat = new Intl.DateTimeFormat("uk-UA", { ...albertaTime, timeStyle: "short" });
 
-export default function WorkTimeDetails({ entry, admin = false }) {
+function RecordedTime({ value, day }) {
+  const date = new Date(value);
+  const dateLabel = formatWorkerDate(date);
+  const showDate = !day || dateLabel !== formatWorkerDate(day);
+  return <time dateTime={value}>
+    <strong>{timeFormat.format(date)}</strong>
+    {showDate && <span>{dateLabel}</span>}
+  </time>;
+}
+
+export default function WorkTimeDetails({ entry, day, admin = false }) {
   if (!entry?.started_at) return null;
 
   const { started_at: start, finished_at: finish } = entry;
@@ -17,13 +27,13 @@ export default function WorkTimeDetails({ entry, admin = false }) {
     <dl className={styles.workTimes} aria-label={admin ? "Recorded work time (Alberta)" : "Зафіксований час роботи (Альберта)"}>
       <div>
         <dt>{admin ? "Started" : "Початок"}</dt>
-        <dd><time dateTime={start}>{timeFormat.format(new Date(start))}</time></dd>
+        <dd><RecordedTime value={start} day={day} /></dd>
       </div>
-      <div>
+      {(finish || admin) && <div>
         <dt>{admin ? "Finished" : "Завершення"}</dt>
-        <dd>{finish ? <time dateTime={finish}>{timeFormat.format(new Date(finish))}</time> :
-          (admin ? "In progress" : "Триває")}</dd>
-      </div>
+        <dd>{finish ? <RecordedTime value={finish} day={day} /> :
+          <span className={styles.runningTime}>In progress</span>}</dd>
+      </div>}
       {finish && <div><dt>{admin ? "Duration" : "Тривалість"}</dt><dd>{duration}</dd></div>}
     </dl>
   );

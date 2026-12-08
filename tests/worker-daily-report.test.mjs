@@ -1,6 +1,7 @@
+import { formatWorkerDate } from "../src/utils/workerDate.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dailyReportPayload, workerReportPhotoKind, workerReportPhotoPath } from "../src/utils/workerDailyReport.js";
+import { selectedPhotoComments, readWorkerDailyReports, dailyReportPayload, workerReportPhotoKind, workerReportPhotoPath } from "../src/utils/workerDailyReport.js";
 
 test("damage photos stay distinct from material photos within the existing Storage path", () => {
   const worker = "11111111-1111-4111-8111-111111111111";
@@ -64,4 +65,33 @@ test("completion alone is valid and historical photos are never sent as material
   assert.deepEqual(payload.material_photo_paths, []);
   assert.equal(Object.hasOwn(payload, "photo_paths"), false);
   assert.equal(Object.hasOwn(payload, "tools_returned"), false);
+});
+
+test("tool photos keep their category and comments stay keyed to the retained photo", () => {
+  const tool = workerReportPhotoPath("worker", 10, "2026-12-08", "jpg", "tools");
+  const damage = workerReportPhotoPath("worker", 10, "2026-12-08", "jpg", "damage");
+  assert.equal(workerReportPhotoKind(tool), "tools");
+  assert.equal(workerReportPhotoKind(damage), "damage");
+  assert.deepEqual(selectedPhotoComments([tool], { [tool]: "  Mixer  ", [damage]: "Removed" }), { [tool]: "Mixer" });
+});
+
+test("older report schemas keep working and unrelated failures are not retried", async () => {
+  const seen = [];
+  const legacy = await readWorkerDailyReports(async columns => {
+    seen.push(columns);
+    return columns.includes("photo_comments")
+      ? { error: { code: "42703", message: "column worker_daily_updates.photo_comments does not exist" } }
+      : { data: [{ id: 1 }] };
+  });
+  assert.deepEqual(legacy.data, [{ id: 1 }]);
+  assert.equal(legacy.supportsComments, false);
+  assert.equal(seen.length, 2);
+  const error = { code: "42501", message: "permission denied" };
+  assert.equal((await readWorkerDailyReports(async () => ({ error }))).error, error);
+});
+
+test("worker date labels agree for a scheduled day and a timestamp in Alberta", () => {
+  assert.match(formatWorkerDate("2026-12-07"), /^7 грудня 2026/);
+  assert.equal(formatWorkerDate("2026-12-07"), formatWorkerDate("2026-12-08T02:00:00Z"));
+  assert.match(formatWorkerDate("2026-12-08T08:00:00Z"), /^8 грудня 2026/);
 });

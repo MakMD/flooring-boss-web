@@ -4,7 +4,24 @@ import { FaClock } from "react-icons/fa";
 import WorkTimeDetails from "./WorkTimeDetails";
 import styles from "../Pages/WorkerPortal.module.css";
 
-export default function WorkerWorkTime({ workId, workerId, day, editable, scheduledForLater, adminPreview, onLoad, onReport }) {
+function ElapsedWorkTime({ startedAt }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(tick);
+  }, []);
+
+  const seconds = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 1000));
+  const elapsed = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(part => String(part).padStart(2, "0")).join(":");
+
+  return <div className={styles.elapsedTime} role="timer" aria-live="off" aria-label="Час цієї роботи">
+    <span>Відпрацьовано за завданням</span>
+    <strong>{elapsed}</strong>
+  </div>;
+}
+
+export default function WorkerWorkTime({ workId, workerId, day, editable, scheduledForLater, adminPreview, onReport }) {
   const [entry, setEntry] = useState(null);
   const [loaded, setLoaded] = useState(false);
   const [available, setAvailable] = useState(true);
@@ -12,12 +29,6 @@ export default function WorkerWorkTime({ workId, workerId, day, editable, schedu
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const saving = useRef(false);
-  const mounted = useRef(false);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
 
   useEffect(() => {
     if (scheduledForLater) return;
@@ -32,11 +43,10 @@ export default function WorkerWorkTime({ workId, workerId, day, editable, schedu
           setError("Не вдалося завантажити час роботи.");
         } else {
           setEntry(data);
-          onLoad(workId, day, workerId, data);
         }
       });
     return () => { current = false; };
-  }, [workId, workerId, day, scheduledForLater, retry, onLoad]);
+  }, [workId, workerId, day, scheduledForLater, retry]);
 
   async function record() {
     if (saving.current || !editable || !loaded || entry?.finished_at) return;
@@ -48,10 +58,7 @@ export default function WorkerWorkTime({ workId, workerId, day, editable, schedu
         target_work: workId, target_day: day, action: entry?.started_at ? "finish" : "start",
       });
       if (saveError || !data) throw saveError || new Error();
-      if (mounted.current) {
-        setEntry(data);
-        onLoad(workId, day, workerId, data);
-      }
+      setEntry(data);
     } catch {
       setError("Не вдалося підтвердити дію. Спробуйте ще раз.");
     } finally {
@@ -83,13 +90,13 @@ export default function WorkerWorkTime({ workId, workerId, day, editable, schedu
         <button type="button" disabled className={styles.workTimeAction}>Почати роботу</button>
       )}
       {!blockedMessage && !loaded && <p role="status">Завантажуємо час роботи…</p>}
-      {entry && <WorkTimeDetails entry={entry} />}
+      {started && !finished && <ElapsedWorkTime startedAt={entry.started_at} />}
+      {entry && <WorkTimeDetails entry={entry} day={day} />}
       {!blockedMessage && loaded && editable && !entry && !error && <p>Почніть, коли беретеся до завдання. Ми зафіксуємо час для звіту.</p>}
-      {loaded && editable && started && !finished && <p>Коли закінчите роботу за цей день, зафіксуйте завершення.</p>}
       {!blockedMessage && loaded && editable && (!error || entry) && (!finished || onReport) && (
         <button type="button" className={styles.workTimeAction}
           aria-controls={finished ? "worker-task-daily-report" : undefined}
-          aria-busy={pending} disabled={pending} onClick={finished ? onReport : record}>
+          data-finish={started && !finished} aria-busy={pending} disabled={pending} onClick={finished ? onReport : record}>
           {pending ? "Зберігаємо…" : finished ? "Перейти до щоденного звіту" :
             started ? "Завершити роботу" : "Почати роботу"}
         </button>

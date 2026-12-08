@@ -8,18 +8,33 @@ export const workerReportImageTypes = {
   "image/avif": "avif",
 };
 
-// Existing material photos use UUID v4. Reserve UUID v8 names for damage photos
-// while keeping the same owner/work/day path required by Storage policies.
+export const workerReportPhotoCommentLimit = 500;
+
 export function workerReportPhotoPath(workerId, workId, day, extension, kind) {
   const id = crypto.randomUUID();
-  const photoId = kind === "damage" ? id.slice(0, 14) + "8" + id.slice(15) : id;
+  const version = { damage: "8", tools: "7" }[kind];
+  const photoId = version ? id.slice(0, 14) + version + id.slice(15) : id;
   return [workerId, workId, day, photoId + "." + extension].join("/");
 }
 
 export function workerReportPhotoKind(path) {
-  return /\/[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpg|png|webp|avif)$/.test(path)
-    ? "damage"
-    : "materials";
+  const version = /\/[0-9a-f]{8}-[0-9a-f]{4}-([78])[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpg|png|webp|avif)$/.exec(path)?.[1];
+  return { 8: "damage", 7: "tools" }[version] ?? "materials";
+}
+
+export async function readWorkerDailyReports(query) {
+  const result = await query(workerReportColumns + ", photo_comments");
+  if (["42703", "PGRST204"].includes(result.error?.code) && result.error.message?.includes("photo_comments")) {
+    return { ...await query(workerReportColumns), supportsComments: false };
+  }
+  return { ...result, supportsComments: true };
+}
+
+export function selectedPhotoComments(paths, comments) {
+  return Object.fromEntries(paths.flatMap(path => {
+    const comment = comments?.[path]?.trim();
+    return comment ? [[path, comment]] : [];
+  }));
 }
 
 export const workerReportTextFields = [
@@ -29,7 +44,7 @@ export const workerReportTextFields = [
 ];
 
 export const workerReportToolLimit = 12;
-export const workerReportColumns = "id, work_type_id, report_day, worker_name, task_name, completed_sqft, damage, materials, tools_returned, photo_paths, revision, work_completed, sqft_note, company_tools, materials_shortage, materials_shortage_note, material_photo_paths";
+export const workerReportColumns = "id, work_type_id, worker_id, report_day, worker_name, task_name, completed_sqft, damage, materials, tools_returned, photo_paths, revision, work_completed, sqft_note, company_tools, materials_shortage, materials_shortage_note, material_photo_paths";
 
 export function dailyReportPayload(fields, materialPhotoPaths) {
   const completed = String(fields.completed_sqft ?? "").trim().replace(",", ".");

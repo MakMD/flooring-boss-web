@@ -210,8 +210,10 @@ const Header = () => {
     }
   };
 
+  const workerPortal = /^\/worker-(portal|view)(?:\/|$)/.test(location.pathname);
+
   return (
-    <header className={styles.header}>
+    <header className={workerPortal ? styles.header + " " + styles.workerHeader : styles.header}>
       <Link to="/" className={styles.logoLink} onClick={closeMobileMenu}>
         <img
           src="/Flooring.Boss.svg"

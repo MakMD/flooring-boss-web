@@ -1,3 +1,8 @@
+.editorPanel {
+  padding: clamp(12px, 2.5vw, 20px);
+  color: var(--color-text-primary);
+}
+
 .panel {
   border: 1px solid var(--color-border);
   border-radius: 12px;
@@ -26,7 +31,7 @@
   line-height: 1.35;
 }
 
-.panel time {
+.panel time, .header > div > time {
   color: var(--color-text-secondary);
   font-size: .8125rem;
   font-variant-numeric: tabular-nums;
@@ -81,10 +86,10 @@
 }
 
 .fields input:not([type="file"]):not([type="checkbox"]), .fields textarea {
-  min-height: 44px;
+  min-height: 52px;
   border: 1px solid var(--color-border);
   border-radius: 8px;
-  padding: 9px 10px;
+  padding: 10px 12px;
   background: var(--color-background);
   color: inherit;
 }
@@ -93,99 +98,114 @@
   resize: vertical;
 }
 
-.widePhotoField, .toolSection {
-  grid-column: 1 / -1;
-}
-
-.photoField, .widePhotoField {
-  align-self: start;
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-}
-
 .fields .check {
   display: flex;
   align-items: center;
   align-self: end;
-  min-height: 44px;
-  gap: 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--color-border);
+  min-height: 52px;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 0;
   border-radius: 8px;
   background: var(--color-background);
   box-sizing: border-box;
 }
 
 .fields .check:has(input:checked) {
-  border-color: var(--color-primary);
   background: color-mix(in srgb, var(--color-primary) 16%, var(--color-surface));
 }
 
 .check input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   margin: 0;
   accent-color: var(--color-primary);
   flex: 0 0 auto;
 }
 
-.toolSection {
-  display: grid;
+.photoGroup, .toolSection {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.photoGroup {
+  border-top: 1px solid var(--color-border);
+  padding-top: 12px;
+  margin-top: 4px;
+}
+
+.photoGroup h4 { margin: 0 0 2px; }
+.photoField { padding-block: 8px; }
+.photoField + .photoField { border-top: 1px solid var(--color-border); }
+.photoFieldTitle { display: grid; gap: 3px; min-width: 0; }
+.photoFieldTitle > strong { overflow-wrap: anywhere; }
+.photoFieldTitle > span { font-size: .82rem; color: var(--color-text-secondary); }
+
+.photoFieldHeader, .photoEditor li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fields .fileLabel, .photoEditor button, .header button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
   gap: 8px;
+  min-height: 48px;
+  min-width: 48px;
+  padding: 7px 12px;
+  box-sizing: border-box;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
-  padding: 12px;
+  border-radius: var(--border-radius-md);
+  background: var(--color-surface);
+  color: inherit;
+  cursor: pointer;
 }
 
 .fields .fileLabel {
-  border: 1px dashed var(--color-border);
-  border-radius: 8px;
-  padding: 10px 12px;
+  flex: 0 0 auto;
+  min-height: 52px;
+  min-width: 52px;
+  border: 0;
+  background: color-mix(in srgb, var(--color-primary) 28%, var(--color-surface));
 }
 
-.fileLabel input::file-selector-button {
-  min-height: 44px;
-  margin-inline-end: 8px;
-  padding: 6px 10px;
+.fields .fileLabel svg { font-size: 1.1rem; }
+.photoEditor button { align-self: start; }
+.fields .fileLabel:focus-within { outline: 2px solid var(--color-primary); }
+.fields .fileLabel input { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; }
+
+.photoEditor {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+
+.photoEditor li {
+  align-items: start;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+
+.photoEditor li > img {
+  width: clamp(56px, 18vw, 96px);
+  aspect-ratio: 1;
+  object-fit: contain;
   background: var(--color-background);
-  font: inherit;
-  color: inherit;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  cursor: pointer;
+  border-radius: var(--border-radius-md);
 }
 
-.toolSection button, .files button, .photo button, .header button {
-  justify-self: start;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 6px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-surface);
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
+.photoEditor li > label { flex: 1; min-width: 0; }
+.fileLabel > span { white-space: nowrap; }
 
-.panel :is(button, input, textarea, summary):focus-visible {
+:is(.panel, .editorPanel) :is(button, input, textarea, summary):focus-visible, .save:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
-}
-
-.toolRow {
-  display: grid;
-  align-items: end;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 8px;
-}
-
-.issuedTools {
-  margin: 0;
-  color: var(--color-text-secondary);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .reportTools {
@@ -193,24 +213,22 @@
   padding-left: 20px;
 }
 
-.files {
-  padding-left: 20px;
-  margin: 0;
-}
-
-.files span, .details dd {
-  overflow-wrap: anywhere;
-}
+.details dd { overflow-wrap: anywhere; }
 
 .save {
-  justify-self: start;
-  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
   border: 1px solid transparent;
   border-radius: 8px;
   padding: 8px 18px;
   font: inherit;
-  font-weight: 600;
-  color: #241c11;
+  font-weight: 750;
+  color: var(--color-secondary);
   background: var(--color-primary);
   cursor: pointer;
 }
@@ -227,9 +245,18 @@
 }
 
 .photo {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  margin: 0;
+  width: min(136px, 32vw);
+}
+
+.photo figcaption {
+  font-size: .85rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .photo img {
@@ -318,18 +345,7 @@
   .fields, .details {
     grid-template-columns: minmax(0, 1fr);
   }
-  .save {
-    justify-self: stretch;
-  }
-}
 
-@media (max-width: 380px) {
-  .toolRow {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .toolRow > label:first-child {
-    grid-column: 1 / -1;
-  }
 }
 
 .workTimes {
@@ -337,20 +353,34 @@
   flex-wrap: wrap;
   gap: 10px 20px;
   margin: 12px 0 0;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border-radius: var(--border-radius-md);
-  background: color-mix(in srgb, var(--color-primary) 13%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-primary) 24%, var(--color-surface));
 }
 
 .workTimes dt { color: var(--color-text-secondary); font-size: .8rem; }
-.workTimes dd { margin: 3px 0 0; font-size: .9rem; font-weight: 650; }
+.workTimes dd { margin: 3px 0 0; font-size: 1.125rem; font-weight: 750; }
 .workTimes dd time {
+  display: grid;
+  gap: 2px;
   padding: 0;
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
   font-variant-numeric: tabular-nums;
+}
+
+.workTimes time span { color: var(--color-text-secondary); font-size: .73rem; font-weight: 500; }
+.runningTime::before {
+  content: "";
+  display: inline-block;
+  width: .45em;
+  height: .45em;
+  margin-inline-end: .35em;
+  border-radius: 50%;
+  background: var(--color-success);
+  vertical-align: .1em;
 }
 
 .timeCardHeader {
@@ -360,3 +390,17 @@
   justify-content: space-between;
   gap: 8px;
 }
+
+.saveControls { min-width: 0; }
+
+.saveConfirmation span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: .85rem;
+  font-weight: 650;
+  color: var(--color-text-primary);
+}
+
+.saveConfirmation svg { color: var(--color-success); }

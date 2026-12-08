@@ -410,12 +410,6 @@
   background: color-mix(in srgb, var(--color-success) 18%, var(--color-surface));
 }
 
-.profileGrid {
-  display: grid;
-  gap: 14px;
-  align-items: start;
-}
-
 .profileSection {
   min-width: 0;
   padding: clamp(12px, 2vw, 18px);
@@ -430,53 +424,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 12px;
 }
 
-.inventoryList, .documentList {
+.documentList {
   display: grid;
   gap: 8px;
   margin: 10px 0 0;
   padding: 0;
-}
-
-.documentList {
   list-style: none;
 }
 
-.inventoryItem, .docCard {
+.docCard {
   border: 1px solid var(--color-border);
   border-radius: var(--border-radius-md);
   background: var(--color-background);
-}
-
-.inventoryItem {
-  padding: 12px;
-}
-
-.inventoryItem dt {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 650;
-  font-size: .9375rem;
-}
-
-.inventoryItem dt svg {
-  flex-shrink: 0;
-  color: var(--color-primary);
-}
-
-.inventoryItem dd {
-  margin: 5px 0 0;
-}
-
-.inventoryNote {
-  font-size: .9375rem;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .docCard {
@@ -528,16 +492,6 @@
 .profileTab :is(a, button):focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
-}
-
-.profileUpload {
-  display: grid;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.profileUpload > div {
-  margin: 0;
 }
 
 .referencePanel, .referenceSection, .referenceBuilder {
@@ -641,10 +595,6 @@ details[open] > .referenceSummary > svg:last-child {
     max-width: 900px;
   }
 
-  .profileGrid {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  }
-
   .referenceBody {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -662,20 +612,39 @@ details[open] > .referenceSummary > svg:last-child {
 }
 
 /* --- НИЖНЯ НАВІГАЦІЯ --- */
-.bottomNav {
+.portalFooter {
   position: fixed;
+  inset-inline: 0;
   bottom: 0;
-  left: 0;
-  width: 100%;
+  z-index: 100;
+  background: var(--color-surface);
+  box-shadow: 0 -4px 14px rgb(0 0 0 / 8%);
+}
+
+.reportActions:not(:empty) {
+  display: grid;
+  padding: 8px 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.bottomNav {
   display: flex;
   justify-content: space-around;
   gap: 4px;
-  padding: 6px 8px;
+  padding: 6px 8px max(6px, env(safe-area-inset-bottom));
   box-sizing: border-box;
-  background-color: var(--color-surface);
+  background: var(--color-surface);
   border-top: 1px solid var(--color-border);
-  z-index: 100;
-  padding-bottom: max(6px, env(safe-area-inset-bottom));
+}
+
+@media (max-width: 767px) {
+  .portalContainer:has(.reportActions:not(:empty)) > .contentArea {
+    padding-bottom: calc(175px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .dailyReportTarget :is(input, textarea) {
+    scroll-margin-bottom: calc(175px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 .navItem {
@@ -685,7 +654,7 @@ details[open] > .referenceSummary > svg:last-child {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  min-height: 46px;
+  min-height: 50px;
   justify-content: center;
   border-radius: var(--border-radius-md);
   color: var(--color-text-secondary);
@@ -737,9 +706,16 @@ details[open] > .referenceSummary > svg:last-child {
   .calendarPortal .contentArea {
     padding: 12px 14px;
   }
-  .bottomNav {
+  .portalFooter {
     position: sticky;
     border-radius: 0 0 var(--border-radius-lg) var(--border-radius-lg);
+  }
+  .portalFooter .bottomNav {
+    border-radius: inherit;
+  }
+  .reportActions:not(:empty) {
+    justify-content: center;
+    grid-template-columns: minmax(0, 360px);
   }
   .projectDetail,
   .calendarTab {
@@ -791,7 +767,7 @@ details[open] > .referenceSummary > svg:last-child {
   gap: 5px;
 }
 
-.notificationsTab button {
+.notificationsTab button, .profileSection .notifFilters button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1042,17 +1018,42 @@ details[open] > .referenceSummary > svg:last-child {
 }
 
 .workTimeAction {
-  min-height: 44px;
+  min-height: 56px;
   padding: 8px 16px;
   border: 1px solid var(--color-primary-hover);
   border-radius: var(--border-radius-md);
   background: var(--color-primary);
   color: var(--color-secondary);
-  font: 700 .9rem var(--font-main);
+  font: 700 1rem var(--font-main);
   cursor: pointer;
 }
 
 .workTimeAction:hover:not(:disabled) { background: var(--color-primary-hover); }
+
+.workTimeAction[data-finish="true"] {
+  background: var(--color-secondary);
+  color: var(--color-text-light);
+  border-color: var(--color-secondary);
+}
+
+.workTimeAction[data-finish="true"]:hover:not(:disabled) {
+  background: var(--color-secondary-hover);
+}
+
+.elapsedTime {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 12px 14px;
+  box-sizing: border-box;
+  background: var(--color-secondary);
+  color: var(--color-text-light);
+  border-radius: var(--border-radius-md);
+}
+
+.elapsedTime span { font-size: .85rem; }
+.elapsedTime strong { font-size: clamp(1.65rem, 5vw, 2.15rem); font-variant-numeric: tabular-nums; }
+
 .workTimeAction:disabled { opacity: .65; cursor: not-allowed; }
 .workTimeAction[aria-busy="true"] { cursor: progress; }
 .workTimeError { color: var(--color-text-primary); font-size: .875rem; }
@@ -1087,7 +1088,7 @@ details[open] > .referenceSummary > svg:last-child {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 44px;
+  min-height: 52px;
   margin-top: 12px;
   padding: 7px 12px;
   border: 1px solid var(--color-border);
@@ -1199,12 +1200,6 @@ details[open] > .referenceSummary > svg:last-child {
   line-height: 1.55;
 }
 
-.instructionsEmpty {
-  margin: 6px 0 0;
-  color: var(--color-text-secondary);
-  font-size: .9rem;
-}
-
 .portalWrapper:has(> .adminPreview) {
   min-height: 0;
   padding: 16px;
@@ -1286,4 +1281,43 @@ details[open] > .referenceSummary > svg:last-child {
   .adminPreview .contentArea { padding: 8px; }
   .adminPreview .bottomNav { padding-inline: 8px; }
   .adminPreview .navItem { flex: 1 1 auto; padding-inline: 6px; }
+}
+
+.profileSectionHeader h3 { display: flex; align-items: center; gap: 8px; }
+.profileSectionHeader > div { margin: 0; }
+
+.referenceGuide { grid-column: 1 / -1; }
+.referenceGuide ol { margin: 8px 0 0; padding-inline-start: 20px; }
+.referenceGuide li + li { margin-top: 6px; }
+
+.referenceSearch, .notifCategory label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: .875rem;
+  font-weight: 650;
+}
+
+.referenceSearch input, .notifCategory select {
+  min-height: 44px;
+  min-width: 0;
+  padding: 7px 9px;
+  font: inherit;
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-md);
+}
+
+.referenceSearch input { flex: 1 1 120px; }
+.notifCategory { margin: 12px 0; }
+.notifContext {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: var(--border-radius-md);
+  background: var(--color-background);
+  color: var(--color-text-secondary);
+  font-size: .825rem;
+  overflow-wrap: anywhere;
 }

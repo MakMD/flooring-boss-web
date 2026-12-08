@@ -2,7 +2,6 @@ import { mergeWorkerSchedule, workerBuilderDetails, workerTaskOnDay } from "../u
 import { calendarDate as dateFromKey, calendarDays } from "../utils/calendarView.js";
 import { readCalendarPages } from "../utils/calendarPagination.js";
 import { readWithCustomWorkName, workDisplayName } from "../utils/workDetails.js";
-import { fileName, isImageFile } from "../utils/filePresentation.js";
 // src/Pages/WorkerPortal.jsx
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "../supabaseClient";
@@ -15,10 +14,10 @@ import WorkerWorkTime from "../components/WorkerWorkTime";
 import WorkerTaskNoteEditor, { WorkerTaskNotes } from "../components/WorkerTaskNoteEditor";
 import WorkerCalendar from "../components/WorkerCalendar";
 import WorkerReference, { BuilderInstructionContent } from "../components/WorkerReference";
+import WorkerDocuments from "../components/WorkerDocuments";
 import WorkerNotifications from "../components/WorkerNotifications";
-import { notificationAddressId, notificationMentionsAddress, visibleWorkerNotifications } from "../utils/workerNotifications";
-import { StorageLink } from "../components/StorageMedia";
-import { uk } from "date-fns/locale";
+import { workerNotificationDay, visibleWorkerNotifications } from "../utils/workerNotifications";
+import { formatWorkerDate } from "../utils/workerDate";
 import { assignmentWindow } from "../utils/activeAssignments";
 import {
   FaClipboardList,
@@ -30,12 +29,6 @@ import {
   FaWrench,
   FaBuilding,
   FaCalendarAlt,
-  FaFileAlt,
-  FaFileImage,
-  FaFilePdf,
-  FaExternalLinkAlt,
-  FaKey,
-  FaToolbox,
 } from "react-icons/fa";
 import styles from "./WorkerPortal.module.css";
 import {
@@ -50,7 +43,7 @@ const crewEnabled = import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true";
 const calendarTeamsEnabled = crewEnabled && import.meta.env.VITE_ENABLE_WORKER_CALENDAR_TEAMS === "true";
 const builderFields = "builders(id, name, instructions, instruction_image_url)";
 const emptyTeams = new Map();
-const emptyProfile = { first_name: "", last_name: "", status: null, keys_notes: "", tools_notes: "" };
+const emptyProfile = { first_name: "", last_name: "", status: null };
 const workerToday = () => parseISO(assignmentWindow().today);
 
 const WorkerPortal = () => {
@@ -77,15 +70,12 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   const [myTasks, setMyTasks] = useState([]);
   const taskRequest = useRef(0);
   const [openedWork, setOpenedWork] = useState(null);
-  const [recordedTime, setRecordedTime] = useState(null);
-  const receiveWorkTime = useCallback((workId, day, workerId, entry) => {
-    setRecordedTime({ key: [workerId, workId, day].join("/"), entry });
-  }, []);
   const selectedTask = openedWork?.task;
   const workDay = openedWork?.day;
   const taskTrigger = useRef(null);
   const taskBackButton = useRef(null);
   const dailyReportSection = useRef(null);
+  const [reportActions, setReportActions] = useState(null);
   const [calendarDate, setCalendarDate] = useState(workerToday);
   const [calendarView, setCalendarView] = useState("week");
   const selectedDay = format(calendarDate, "yyyy-MM-dd");
@@ -239,7 +229,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     };
   }, [role, isAdminView, adminViewPersonId, user?.id]);
 
-  const fetchProfileAndTools = useCallback(async () => {
+  const fetchProfile = useCallback(async () => {
     if (!targetAuthId) return;
 
     let { data: profileData } = await supabase
@@ -259,24 +249,8 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
       profileData = newProfile;
     }
 
-    if (targetPersonId) {
-      const { data: peopleData } = await supabase
-        .from("people")
-        .select("keys_notes, tools_notes")
-        .eq("id", targetPersonId)
-        .single();
-
-      if (peopleData) {
-        profileData = {
-          ...profileData,
-          keys_notes: peopleData.keys_notes,
-          tools_notes: peopleData.tools_notes,
-        };
-      }
-    }
-
     if (profileData) setProfile(profileData);
-  }, [targetAuthId, targetPersonId, role]);
+  }, [targetAuthId, role]);
 
   const fetchMyTasks = useCallback(async () => {
     const request = ++taskRequest.current;
@@ -378,10 +352,10 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   }, [targetAuthId]);
   useEffect(() => {
     if (isTargetResolved) {
-      fetchProfileAndTools();
+      fetchProfile();
       fetchMyTasks();
     }
-  }, [isTargetResolved, fetchProfileAndTools, fetchMyTasks]);
+  }, [isTargetResolved, fetchProfile, fetchMyTasks]);
 
   const fetchWorkerDocuments = useCallback(async (signal) => {
     if (!targetAuthId) return;
@@ -408,8 +382,17 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     return () => controller.abort();
   }, [activeTab, fetchNotifications, isTargetResolved, notificationRefresh, targetAuthId]);
 
+  useEffect(() => {
+    if (!isTargetResolved || !targetAuthId) return;
+    const refreshOnReturn = () => {
+      if (document.visibilityState === "visible") setNotificationRefresh(value => value + 1);
+    };
+    document.addEventListener("visibilitychange", refreshOnReturn);
+    return () => document.removeEventListener("visibilitychange", refreshOnReturn);
+  }, [isTargetResolved, targetAuthId]);
+
   const markNotificationsAsRead = async (ids) => {
-    if (!targetAuthId || !ids.length || notificationWrite.current) return;
+    if (!targetAuthId || isAdminView || !ids.length || notificationWrite.current) return;
     const write = {};
     notificationWrite.current = write;
     setNotificationsPending(true);
@@ -434,25 +417,16 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     }
   };
 
-  const markTaskNotificationsAsRead = (task, openedNotificationId) => {
-    const ids = unreadNotifications.filter(notification => {
-      const addressId = notificationAddressId(notification);
-      return notification.id === openedNotificationId ||
-        (addressId ? String(task.address_id) === addressId : notificationMentionsAddress(notification, task.address));
-    }).map(notification => notification.id);
-    markNotificationsAsRead(ids);
-  };
-
   const openNotificationWork = (notification, task) => {
     const today = assignmentWindow().today;
-    const assignedDay = workerTaskOnDay(task, today) ? today : task.schedulePeriods?.[0]?.start ?? task.date;
+    const assignedDay = workerNotificationDay(task, today);
     setActiveTab("work");
     if (assignedDay) setCalendarDate(dateFromKey(assignedDay));
     loadTaskData(task, assignedDay || selectedDay, notification.id);
   };
   const loadTaskData = (task, day, notificationId) => {
     setOpenedWork({ task, day });
-    markTaskNotificationsAsRead(task, notificationId);
+    if (notificationId && !isAdminView) markNotificationsAsRead([notificationId]);
 
     const draftKey = `draft_${targetAuthId}_${task.id}`;
     const draft = localStorage.getItem(draftKey);
@@ -619,7 +593,6 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   const assignedWorkDay = taskIsOpen && Boolean(targetAuthId) && workerTaskOnDay(selectedTask, workDay);
   const showDailyReport = assignedWorkDay && (dailyReportsEnabled || dailyReportPreview);
   const workSessionKey = [targetAuthId, selectedTask?.id, workDay].join("/");
-  const workTimeEntry = recordedTime?.key === workSessionKey ? recordedTime.entry : null;
 
   const openDailyReport = () => {
     const section = dailyReportSection.current;
@@ -763,7 +736,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                     <div className={styles.detailMeta}>
                       <span>
                         <FaCalendarAlt aria-hidden="true" />
-                        <time dateTime={workDay}>{format(dateFromKey(workDay), "d MMMM yyyy", { locale: uk })}</time>
+                        <time dateTime={workDay}>{formatWorkerDate(workDay)}</time>
                         {selectedTask.date === workDay && selectedTask.service_time && (
                           <time dateTime={selectedTask.service_time}>{selectedTask.service_time.slice(0, 5)}</time>
                         )}
@@ -789,7 +762,6 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                     editable={!isAdminView && workDay <= localToday}
                     scheduledForLater={workDay > localToday}
                     adminPreview={isAdminView}
-                    onLoad={receiveWorkTime}
                     onReport={showDailyReport ? openDailyReport : undefined} />}
 
                   {teamForTask?.length > 0 && (
@@ -805,33 +777,26 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                     </nav>
                   )}
 
-                  <div className={`${styles.instructionBlock} ${styles.workInstruction}`}>
-                    <div className={styles.instructionHeader}>
-                      <FaWrench className={styles.instructionIcon} />
-                      <h3>Робота та інструкції</h3>
-                    </div>
-                    <div>
-                      {/* ОПИС ЗАВДАННЯ ВІД ШІ АБО ЗАГАЛЬНИЙ */}
-                      {selectedTask.notes?.trim() ? (
-                          <div className={styles.workNotes}>
-                            {selectedTask.notes}
-                          </div>
-                        ) : !selectedTask.admin_note?.trim() && (
-                          <p className={styles.instructionsEmpty}>Окремих інструкцій до цієї роботи ще немає.</p>
-                        )}
-
+                  {(selectedTask.notes?.trim() || selectedTask.admin_note?.trim() || (isAdminView && user?.id)) && (
+                    <section className={styles.instructionBlock + " " + styles.workInstruction}>
+                      <div className={styles.instructionHeader}>
+                        <FaWrench className={styles.instructionIcon} aria-hidden="true" />
+                        <h3>Робота та інструкції</h3>
+                      </div>
+                      {selectedTask.notes?.trim() && <div className={styles.workNotes}>{selectedTask.notes}</div>}
                       <WorkerTaskNotes note={selectedTask.admin_note} />
                       {isAdminView && user?.id && (
                         <WorkerTaskNoteEditor key={selectedTask.id} workId={selectedTask.id}
-                          draftKey={`flooring-boss:work-note-draft:${user.id}:${adminViewPersonId}:${selectedTask.id}`}
+                          draftKey={["flooring-boss:work-note-draft", user.id, adminViewPersonId, selectedTask.id].join(":")}
                           attachedNote={selectedTask.admin_note}
                           onAttached={note => updateAttachedNote(selectedTask.id, note)} />
                       )}
-                    </div>
-                  </div>
+                    </section>
+                  )}
 
-                  {hasBuilderInstructions ? (
-                    <details key={selectedTask.id} className={`${styles.instructionBlock} ${styles.builderBlock} ${styles.builderDisclosure}`}>
+                  {hasBuilderInstructions && (
+                    <details key={selectedTask.id}
+                      className={[styles.instructionBlock, styles.builderBlock, styles.builderDisclosure].join(" ")}>
                       <summary className={styles.builderSummary}>
                         <h3>
                           <FaBuilding className={styles.instructionIcon} aria-hidden="true" />
@@ -844,18 +809,6 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                       </summary>
                       <BuilderInstructionContent task={selectedTask} />
                     </details>
-                  ) : (
-                    <section className={`${styles.instructionBlock} ${styles.builderBlock}`}>
-                      <div className={styles.instructionHeader}>
-                        <FaBuilding className={styles.instructionIcon} aria-hidden="true" />
-                        <h3>Інструкції білдера</h3>
-                      </div>
-                      <p className={styles.instructionsEmpty}>
-                        {selectedTask.builder_name
-                          ? "Для цього білдера ще немає доступних інструкцій."
-                          : "Для цієї адреси білдера не вказано."}
-                      </p>
-                    </section>
                   )}
 
                   {showDailyReport && (
@@ -866,8 +819,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                         workId={selectedTask.id}
                         day={workDay}
                         workerId={targetAuthId}
-                        issuedTools={profile.tools_notes}
-                        workTime={workTimeEntry}
+                        actionsTarget={reportActions}
                         preview={dailyReportPreview}
                         editable={!isAdminView && workDay <= localToday}
                       />
@@ -997,72 +949,9 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                 </span>}
               </section>
 
-              <div className={styles.profileGrid}>
-                <section className={styles.profileSection} aria-labelledby="worker-inventory-heading">
-                  <h3 id="worker-inventory-heading">Видано компанією</h3>
-                  <dl className={styles.inventoryList}>
-                    {[
-                      { heading: "Ключі та доступи", icon: FaKey, note: profile.keys_notes, empty: "Немає записів про видані ключі." },
-                      { heading: "Інструменти", icon: FaToolbox, note: profile.tools_notes, empty: "Немає записів про видані інструменти." },
-                    ].map(({ heading, icon: Icon, note, empty }) => (
-                      <div key={heading} className={styles.inventoryItem}>
-                        <dt><Icon aria-hidden="true" />{heading}</dt>
-                        <dd className={note?.trim() ? styles.inventoryNote : styles.profileMuted}>{note?.trim() || empty}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </section>
-
-                <section className={styles.profileSection} aria-labelledby="worker-documents-heading">
-                  <div className={styles.profileSectionHeader}>
-                    <h3 id="worker-documents-heading">Мої документи</h3>
-                    {documents?.length > 0 && <span className={styles.documentCount} aria-label={"Документів " + documents.length}>
-                      {documents.length}
-                    </span>}
-                  </div>
-                  {documentsError ? (
-                    <p className={styles.profileMuted} role="alert">
-                      Не вдалося завантажити список документів.{" "}
-                      <button className={styles.profileRetry} type="button" onClick={() => fetchWorkerDocuments()}>Повторити</button>
-                    </p>
-                  ) : documents === null && targetAuthId ? (
-                    <p className={styles.profileMuted} role="status">Завантаження документів…</p>
-                  ) : documents?.length ? (
-                    <ul className={styles.documentList}>
-                      {documents.map((doc) => {
-                        const name = fileName(doc.file_url ?? "");
-                        const pdf = /\.pdf$/i.test(name);
-                        const image = isImageFile(name);
-                        const Icon = pdf ? FaFilePdf : image ? FaFileImage : FaFileAlt;
-                        const type = pdf ? "PDF" : image ? "Зображення" : "Файл";
-                        const generatedName = /^[a-z0-9]+_\d{13}\.[a-z0-9]+$/i.test(name);
-                        const title = generatedName ? (pdf ? "PDF-документ" : image ? "Фото документа" : "Документ") : name;
-                        const addedDate = doc.created_at && new Date(doc.created_at);
-                        const addedLabel = addedDate && !Number.isNaN(addedDate.getTime())
-                          ? format(addedDate, "d MMM yyyy", { locale: uk }) : "";
-                        return (
-                          <li key={doc.id ?? doc.file_url}>
-                            <StorageLink bucket="worker-documents" href={doc.file_url}
-                              target="_blank" rel="noopener noreferrer" className={styles.docCard}>
-                              <span className={styles.docIcon}><Icon aria-hidden="true" /></span>
-                              <span className={styles.docText}>
-                                <strong>{title}</strong>
-                                <span>{type}{addedLabel && " · " + addedLabel}</span>
-                              </span>
-                              <FaExternalLinkAlt className={styles.docArrow} aria-hidden="true" />
-                            </StorageLink>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : <p className={styles.profileMuted}>Документів ще немає.</p>}
-                  {targetAuthId && <div className={styles.profileUpload}>
-                    <PhotoUploader label="Додати документ" bucketName="worker-documents"
-                      showPreviews={false} onUploadComplete={handleDocumentUploadComplete} />
-                    <p className={styles.profileMuted}>PDF або зображення</p>
-                  </div>}
-                </section>
-              </div>
+              <WorkerDocuments documents={documents} loading={documents === null && Boolean(targetAuthId)}
+                error={documentsError} onRetry={() => fetchWorkerDocuments()}
+                onUpload={targetAuthId ? handleDocumentUploadComplete : undefined} />
               <WorkerReference tasks={myTasks} loading={loading} />
             </div>
           )}
@@ -1071,7 +960,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
           {activeTab === "notifications" && (
             <WorkerNotifications notifications={visibleNotifications} tasks={myTasks}
               unreadCount={unreadNotifications.length} loading={notificationsLoading}
-              error={notificationsError} pending={notificationsPending}
+              error={notificationsError} pending={notificationsPending} readOnly={isAdminView}
               onRefresh={() => setNotificationRefresh(value => value + 1)}
               onRead={notification => markNotificationsAsRead([notification.id])}
               onReadAll={() => markNotificationsAsRead(unreadNotifications.map(item => item.id))}
@@ -1079,7 +968,12 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
           )}
         </div>
 
-        {!isAdminView && portalNavigation}
+        {!isAdminView && (
+          <footer className={styles.portalFooter}>
+            <div className={styles.reportActions} ref={setReportActions} />
+            {portalNavigation}
+          </footer>
+        )}
       </div>
     </div>
   );

@@ -29,3 +29,12 @@ export function visibleWorkerNotifications(notifications, tasks) {
     return !mentionsAddress || Boolean(workerNotificationTask(notification, tasks));
   });
 }
+
+
+// Prefer today's assignment, then the next scheduled day, then the latest past day.
+export function workerNotificationDay(task, today) {
+  const periods = task.schedulePeriods?.length ? task.schedulePeriods :
+    (task.date ? [{ start: task.date, end: task.date }] : []);
+  const days = periods.map(({ start, end }) => today < start ? start : today > end ? end : today).sort();
+  return days.find(day => day >= today) ?? days.at(-1);
+}
