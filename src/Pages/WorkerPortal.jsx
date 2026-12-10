@@ -81,6 +81,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   const taskBackButton = useRef(null);
   const dailyReportSection = useRef(null);
   const [reportActions, setReportActions] = useState(null);
+  const [workSession, setWorkSession] = useState(null);
   const [calendarDate, setCalendarDate] = useState(workerToday);
   const [calendarView, setCalendarView] = useState("day");
   const selectedDay = format(calendarDate, "yyyy-MM-dd");
@@ -608,8 +609,10 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
 
   const assignedWorkDay = Boolean(currentTask && targetAuthId && workerTaskOnDay(currentTask, workDay));
   const serviceTime = selectedTask ? workerServiceTimeOnDay(selectedTask, workDay) : null;
-  const showDailyReport = assignedWorkDay && (dailyReportsEnabled || dailyReportPreview);
   const workSessionKey = [targetAuthId, selectedTask?.id, workDay].join("/");
+  const workStarted = workSession?.key === workSessionKey && workSession.started;
+  const showWorkForms = isAdminView || workStarted;
+  const showDailyReport = assignedWorkDay && showWorkForms && (dailyReportsEnabled || dailyReportPreview);
 
   const openDailyReport = () => {
     const section = dailyReportSection.current;
@@ -782,6 +785,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                     editable={!isAdminView && workDay <= localToday}
                     scheduledForLater={workDay > localToday}
                     adminPreview={isAdminView}
+                    onSessionChange={setWorkSession}
                     onReport={showDailyReport ? openDailyReport : undefined} />}
 
                   {teamForTask?.length > 0 && (
@@ -846,7 +850,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                       />
                     </div>
                   )}
-                  {!selectedTask.scheduleOnly && (isReportApproved ? (
+                  {showWorkForms && !selectedTask.scheduleOnly && (isReportApproved ? (
                     <div
                       className={styles.instructionBlock}
                       style={{
