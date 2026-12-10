@@ -101,9 +101,9 @@ export default function WorkerWorkTime({ workId, workerId, day, editable, schedu
   const status = finished ? "Завершено" : started ? "У роботі" : "Ще не розпочато";
 
   return (
-    <section className={styles.workTime} aria-label="Облік часу">
+    <section className={styles.workTime} aria-label="Мій час роботи">
       <header className={styles.workTimeHeader}>
-        <h3><FaClock aria-hidden="true" /> Облік часу</h3>
+        <h3><FaClock aria-hidden="true" /> Мій час роботи</h3>
         {!blockedMessage && loaded && (!error || entry) && <span role="status" className={styles.workTimeStatus}
           data-started={started} data-finished={finished}>{status}</span>}
       </header>
@@ -114,13 +114,14 @@ export default function WorkerWorkTime({ workId, workerId, day, editable, schedu
       {!blockedMessage && !loaded && <p role="status">Завантажуємо час роботи…</p>}
       {started && !finished && <ElapsedWorkTime startedAt={entry.started_at} />}
       {entry && <WorkTimeDetails entry={entry} day={day} />}
+      {started && <p>Ваш час і звіт зберігаються окремо. Завершення не закриває роботу для колег.</p>}
       {!blockedMessage && loaded && editable && !entry && !error && <p>Почніть, коли беретеся до завдання. Ми зафіксуємо час для звіту.</p>}
       {!blockedMessage && loaded && editable && !error && (!finished || onReport) && (
         <button type="button" className={styles.workTimeAction}
           aria-controls={finished ? "worker-task-daily-report" : undefined}
           data-finish={started && !finished} aria-busy={pending} disabled={pending} onClick={finished ? onReport : record}>
           {pending ? "Зберігаємо…" : finished ? "Перейти до щоденного звіту" :
-            started ? "Завершити роботу" : "Почати роботу"}
+            started ? "Завершити мою роботу" : "Почати роботу"}
         </button>
       )}
       {error && <div role="alert" className={styles.workTimeError}>

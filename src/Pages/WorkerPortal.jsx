@@ -43,7 +43,7 @@ import {
 const dailyReportsEnabled = import.meta.env.VITE_ENABLE_WORKER_DAILY_REPORTS === "true";
 const dailyReportPreview = import.meta.env.DEV && !dailyReportsEnabled;
 const crewEnabled = import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true";
-const calendarTeamsEnabled = crewEnabled && import.meta.env.VITE_ENABLE_WORKER_CALENDAR_TEAMS === "true";
+const calendarTeamsEnabled = crewEnabled && import.meta.env.VITE_ENABLE_WORKER_CALENDAR_TEAMS !== "false";
 const builderFields = "builders(id, name, instructions, instruction_image_url)";
 const emptyTeams = new Map();
 const emptyProfile = { first_name: "", last_name: "", status: null };
@@ -82,6 +82,15 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   const dailyReportSection = useRef(null);
   const [reportActions, setReportActions] = useState(null);
   const [workSession, setWorkSession] = useState(null);
+  const [testTimeAccess, setTestTimeAccess] = useState(false);
+  useEffect(() => {
+    if (!user?.id || isAdminView) return;
+    let active = true;
+    supabase.rpc("is_test_worker_time_enabled").then(({ data, error }) => {
+      if (active) setTestTimeAccess(!error && data === true);
+    });
+    return () => { active = false; };
+  }, [user?.id, isAdminView]);
   const [calendarDate, setCalendarDate] = useState(workerToday);
   const [calendarView, setCalendarView] = useState("day");
   const selectedDay = format(calendarDate, "yyyy-MM-dd");
@@ -89,7 +98,20 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   const firstDay = visibleDays[0];
   const lastDay = visibleDays.at(-1);
   const [teamResult, setTeamResult] = useState(null);
-  const teamKey = [user?.id, targetPersonId, firstDay, lastDay].join("/");
+  const [teamError, setTeamError] = useState(false);
+  const [teamRefresh, setTeamRefresh] = useState(0);
+  const teamStart = workDay || firstDay;
+  const teamEnd = workDay || lastDay;
+  const teamKey = [user?.id, targetPersonId, teamStart, teamEnd, selectedTask?.id, teamRefresh].join("/");
+  useEffect(() => {
+    const refresh = () => setTeamRefresh(value => value + 1);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("assignments:refresh", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("assignments:refresh", refresh);
+    };
+  }, []);
   const teams = teamResult?.key === teamKey ? teamResult.names : emptyTeams;
 
   const [notifications, setNotifications] = useState([]);
@@ -128,8 +150,9 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   useEffect(() => {
     if (!calendarTeamsEnabled || !user?.id || !targetPersonId || activeTab !== "work") return;
     let cancelled = false;
+    setTeamError(false);
     readCalendarPages((from, to) => supabase.rpc("get_worker_calendar_teams", {
-      target_person: targetPersonId, period_start: firstDay, period_end: lastDay,
+      target_person: targetPersonId, period_start: teamStart, period_end: teamEnd,
     }).order("work_day").order("work_type_id").range(from, to)).then(data => {
       if (!cancelled) setTeamResult({
         key: teamKey,
@@ -138,11 +161,11 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     }).catch(() => {
       if (!cancelled) {
         setTeamResult(null);
-        toast.error("Не вдалося завантажити колег у календарі.");
+        setTeamError(true);
       }
     });
     return () => { cancelled = true; };
-  }, [activeTab, firstDay, lastDay, targetPersonId, teamKey, user?.id]);
+  }, [activeTab, teamStart, teamEnd, targetPersonId, teamKey, user?.id]);
 
   const canEditReport = (reportDate) => {
     if (!reportDate) return false;
@@ -508,16 +531,6 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
 
     setLoading(true);
     try {
-      const { error: updateWorkTypeError } = await supabase
-        .from("work_types")
-        .update({
-          status: formData.workerStatus,
-        })
-        .eq("id", selectedTask.id)
-        .eq("person_id", targetPersonId)
-        .select("id").single();
-
-      if (updateWorkTypeError) throw updateWorkTypeError;
 
       if (
         formData.notes ||
@@ -526,11 +539,11 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
       ) {
         let reportNotes = formData.notes;
         if (!reportNotes.includes("[Завдання:")) {
-          reportNotes = `[Завдання: ${selectedTask.task_name}]\n[Статус від працівника: ${formData.workerStatus}]\n${formData.notes || "Оновлено статус."}`;
+          reportNotes = `[Завдання: ${selectedTask.task_name}]\n[Особистий фотозвіт працівника]\n${formData.notes || "Оновлено статус."}`;
         } else {
           reportNotes = reportNotes.replace(
             /\[Статус від працівника: .*?\]/,
-            `[Статус від працівника: ${formData.workerStatus}]`,
+            `[Особистий фотозвіт працівника]`,
           );
         }
 
@@ -782,14 +795,20 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                     workId={selectedTask.id}
                     workerId={targetAuthId}
                     day={workDay}
-                    editable={!isAdminView && workDay <= localToday}
-                    scheduledForLater={workDay > localToday}
+                    editable={!isAdminView && (testTimeAccess || workDay <= localToday)}
+                    scheduledForLater={!testTimeAccess && workDay > localToday}
                     adminPreview={isAdminView}
                     onSessionChange={setWorkSession}
                     onReport={showDailyReport ? openDailyReport : undefined} />}
 
-                  {teamForTask?.length > 0 && (
-                    <p className={styles.detailTeam}><strong>Колеги в цей день</strong> {teamForTask.join(", ")}</p>
+                  {calendarTeamsEnabled && (
+                    <div className={styles.detailTeam} aria-label="Напарники" aria-live="polite">
+                      <span><strong>З вами: </strong>{teamError ? "не вдалося завантажити" :
+                        teamResult?.key !== teamKey ? "завантаження…" :
+                        teamForTask?.length ? teamForTask.join(", ") : "без напарників"}</span>
+                      {teamError && <button type="button" className={styles.teamRetry}
+                        onClick={() => setTeamRefresh(value => value + 1)}>Повторити</button>}
+                    </div>
                   )}
                   {addressJobs.length > 1 && (
                     <nav className={styles.addressJobs} aria-label="Мої роботи за цією адресою">
@@ -846,7 +865,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                         workerId={targetAuthId}
                         actionsTarget={reportActions}
                         preview={dailyReportPreview}
-                        editable={!isAdminView && workDay <= localToday}
+                        editable={!isAdminView && (testTimeAccess || workDay <= localToday)}
                       />
                     </div>
                   )}
@@ -884,34 +903,12 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                     </div>
                   ) : !isAdminView && assignedWorkDay ? (
                     <details className={styles.legacyReport} open={!dailyReportsEnabled && !dailyReportPreview}>
-                      <summary>Статус роботи й фото до та після</summary>
+                      <summary>Мій фотозвіт до та після</summary>
                     <form
                       onSubmit={handleWorkSubmit}
                       className={styles.reportForm}
                     >
-                      <div className={styles.formGroup}>
-                        <label className={styles.sectionLabel}>
-                          Статус цього завдання
-                        </label>
-                        <select
-                          className={styles.statusSelect}
-                          value={formData.workerStatus}
-                          onChange={(e) =>
-                            setFormData({
-                              ...formData,
-                              workerStatus: e.target.value,
-                            })
-                          }
-                        >
-                          <option value="Ready">Ready (Готово повністю)</option>
-                          <option value="In Process">
-                            In Process (В процесі виконання)
-                          </option>
-                          <option value="Not Finished">
-                            Not Finished (Не завершено)
-                          </option>
-                        </select>
-                      </div>
+                      <p>Це ваш особистий звіт. Загальний статус роботи змінює адміністратор.</p>
 
                       <div className={styles.formGroup}>
                         <label className={styles.sectionLabel}>

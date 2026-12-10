@@ -928,11 +928,27 @@ details[open] > .referenceSummary > svg:last-child {
   white-space: pre-wrap;
 }
 .detailTeam {
-  margin: 0;
-  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0 0 12px;
+  padding: 6px 10px;
   background: #fbf7ec;
-  border-radius: 8px;
+  border-radius: 6px;
+  font-size: 0.875rem;
+  line-height: 1.4;
   overflow-wrap: anywhere;
+}
+.teamRetry {
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .addressJobs {
