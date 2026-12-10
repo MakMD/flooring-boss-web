@@ -12,7 +12,7 @@ import PhotoUploader from "../components/PhotoUploader/PhotoUploader";
 import WorkerDailyReport from "../components/WorkerDailyReport";
 import WorkerWorkTime from "../components/WorkerWorkTime";
 import WorkerVisitBrief from "../components/WorkerVisitBrief";
-import { stripWorkPrices } from "../utils/workerInstructions.js";
+import { stripWorkPrices, workerTaskInstructions } from "../utils/workerInstructions.js";
 import WorkerTaskNoteEditor, { WorkerTaskNotes } from "../components/WorkerTaskNoteEditor";
 import WorkerCalendar from "../components/WorkerCalendar";
 import WorkerReference, { BuilderInstructionContent } from "../components/WorkerReference";
@@ -115,7 +115,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   const profileInitials = profileName.split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("").toLocaleUpperCase("uk");
   const isReportApproved = ["Ready", "Completed"].includes(selectedTask?.status);
   const taskIsOpen = Boolean(selectedTask);
-  const workerNotes = stripWorkPrices(selectedTask?.notes);
+  const workerNotes = workerTaskInstructions(selectedTask?.notes);
   const managerNotes = stripWorkPrices(selectedTask?.admin_note);
   const hasBuilderInstructions = Boolean(selectedTask?.builder_instructions?.trim() || selectedTask?.builder_instruction_image_url);
   const teamForTask = selectedTask ? teams.get(workDay + "/" + selectedTask.id) : null;
@@ -775,7 +775,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                     <p role="status" className={styles.workNotes}>Це завдання більше не призначене на вибраний день. Поверніться до календаря, щоб перевірити розклад.</p>
                   )}
                   {assignedWorkDay && <WorkerWorkTime
-                    key={workSessionKey}
+                    key={`time:${workSessionKey}`}
                     workId={selectedTask.id}
                     workerId={targetAuthId}
                     day={workDay}
@@ -797,7 +797,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                     </nav>
                   )}
 
-                  {assignedWorkDay && <WorkerVisitBrief key={workSessionKey} workId={selectedTask.id} day={workDay} />}
+                  {assignedWorkDay && <WorkerVisitBrief key={`brief:${workSessionKey}`} workId={selectedTask.id} day={workDay} />}
                   {(workerNotes || managerNotes || (isAdminView && user?.id)) && (
                     <section className={styles.instructionBlock + " " + styles.workInstruction}>
                       <div className={styles.instructionHeader}>
@@ -836,7 +836,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                     <div id="worker-task-daily-report" ref={dailyReportSection} tabIndex={-1}
                       className={styles.dailyReportTarget}>
                       <WorkerDailyReport
-                        key={workSessionKey}
+                        key={`report:${workSessionKey}`}
                         workId={selectedTask.id}
                         day={workDay}
                         workerId={targetAuthId}

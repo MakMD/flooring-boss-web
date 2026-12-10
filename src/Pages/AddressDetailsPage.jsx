@@ -1018,6 +1018,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
                 <FileUpload
                   bucketName={BUCKET_NAME}
                   label="Додати план"
+                  multiple
                   accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.bmp,.avif"
                   createObjectName={floorPlanObjectName}
                   onUploadSuccess={handleFileUploaded}
@@ -1026,14 +1027,14 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
               <div className={styles.cardContentWrapper}>
                 {(floorPlans.length > 0 || sourceFloorPlans.length === 0) &&
                   <AddressFileGallery key={addressId} files={floorPlans} bucket={BUCKET_NAME}
-                    emptyMessage="План ще не додано. Можна завантажити PDF або зображення."
+                    emptyMessage="Додайте PDF або фото планів поверхів. Можна вибрати кілька файлів, до 20 МБ кожен."
                     onDelete={handleFileDelete} onImageClick={openLightbox} />}
                 {sourceFloorPlans.length > 0 && <section className={styles.sourceContext}>
                   <h4>Плани вихідної адреси</h4>
                   <AddressFileGallery key={sourceAddressId} files={sourceFloorPlans} bucket={BUCKET_NAME}
                     onImageClick={openLightbox} />
                 </section>}
-                <WorkerVisitBriefEditor key={addressId} addressId={addressId}
+                <WorkerVisitBriefEditor key={addressId} addressId={addressId} defaultOpen
                   files={[...floorPlans, ...sourceFloorPlans]} sourceBucket={BUCKET_NAME} aiNotes={aiNotes}
                   scopedGeneral={documentDetails?.scopedGeneral} />
               </div>

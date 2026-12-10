@@ -38,4 +38,6 @@ test('House plans use separate storage keys while preserving readable file types
   assert.notEqual(floorPlanObjectName({ name: 'Second Floor.png', size: 32 }), image);
   assert.throws(() => floorPlanObjectName({ name: 'notes.txt', size: 32 }), /PDF/);
   assert.throws(() => floorPlanObjectName({ name: 'empty.pdf', size: 0 }), /PDF/);
+  assert.throws(() => floorPlanObjectName({ name: 'large.pdf', size: 20 * 1024 * 1024 + 1 }), /20/);
+  assert.ok(isFloorPlanFile(floorPlanObjectName({ name: 'limit.pdf', size: 20 * 1024 * 1024 })));
 });

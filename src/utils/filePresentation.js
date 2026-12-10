@@ -20,6 +20,7 @@ export function isFloorPlanFile(reference) {
 export function floorPlanObjectName(file) {
   const match = /\.(pdf|jpe?g|png|gif|webp|bmp|avif)$/i.exec(file.name);
   if (!match || !file.size) throw new Error("Виберіть непорожній PDF або зображення.");
+  if (file.size > 20 * 1024 * 1024) throw new Error("План має бути не більшим за 20 МБ.");
   const title = file.name.slice(0, match.index).replace(/[^a-z0-9_-]+/gi, "_").replace(/^_+|_+$/g, "").slice(0, 120);
   return `floor-plan-${crypto.randomUUID()}__${title || "plan"}${match[0]}`;
 }

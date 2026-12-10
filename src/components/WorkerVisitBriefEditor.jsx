@@ -34,7 +34,7 @@ async function copyPrivatePlan(plan, sourceBucket) {
   }
 }
 
-export default function WorkerVisitBriefEditor({ addressId, files, sourceBucket, aiNotes, scopedGeneral }) {
+export default function WorkerVisitBriefEditor({ addressId, files, sourceBucket, aiNotes, scopedGeneral, defaultOpen = false }) {
   const [current, setCurrent] = useState(null);
   const [instructions, setInstructions] = useState("");
   const [selected, setSelected] = useState([]);
@@ -108,10 +108,11 @@ export default function WorkerVisitBriefEditor({ addressId, files, sourceBucket,
   );
 
   return (
-    <details className={styles.editor}>
-      <summary>Матеріали для працівників</summary>
+    <details className={styles.editor} open={defaultOpen || undefined}>
+      <summary>Доступ для працівників</summary>
       {!current ? <p role="status">{status || "Завантаження матеріалів…"}</p> : (
         <form onSubmit={save} className={styles.form}>
+          <p>Позначте плани та збережіть — вони з’являться в кабінетах призначених працівників.</p>
           <label>Перевірені інструкції до виїзду
             <textarea value={instructions} rows={4} disabled={saving}
               onChange={event => setInstructions(event.target.value)} />

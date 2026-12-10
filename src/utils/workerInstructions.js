@@ -25,3 +25,10 @@ export function stripWorkPrices(value) {
   }).filter((line, index, lines) => line.trim() || (lines[index - 1]?.trim() && lines[index + 1]?.trim()))
     .join("\n").trim();
 }
+
+// Hide generated material metadata without removing installation instructions.
+export function workerTaskInstructions(value) {
+  return stripWorkPrices(value).split("\n")
+    .filter(line => !/^\s*(?:Матеріал|Комплектуючі)\s*·/iu.test(line))
+    .join("\n").trim();
+}
