@@ -79,6 +79,8 @@
 }
 
 .inputGroup input {
+  box-sizing: border-box;
+  min-width: 0;
   width: 100%;
   padding: 10px 14px;
   border: 1px solid var(--color-border);
@@ -135,9 +137,15 @@
   border-top: 2px solid var(--color-border);
 }
 
-@media (max-width: var(--breakpoint-md)) {
+@media screen and (max-width: 767px) {
+  .invoicePage {
+    padding: 12px 0;
+  }
+  .addInvoiceSection {
+    padding: 12px;
+  }
   .addInvoiceForm {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .inputGroup:nth-child(2) {
     grid-column: auto;
@@ -146,7 +154,12 @@
     flex-direction: column;
     gap: 16px;
   }
+  .actionButtons {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
   .document {
-    padding: 20px;
+    min-width: 0;
+    padding: 12px;
   }
 }

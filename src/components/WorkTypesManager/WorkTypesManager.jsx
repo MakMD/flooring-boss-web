@@ -121,7 +121,7 @@ const SearchableSelect = ({ options, value, customName, onChange, onCustomName, 
   );
 };
 
-const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, suggestedWorkDate = "", quickWorkIds = null }) => {
+const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, suggestedWorkDate = "", quickWorkIds = null, onWorksChange }) => {
   const { hash } = useLocation();
   const navigate = useNavigate();
   const [serviceWork, setServiceWork] = useState(null);
@@ -129,6 +129,9 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
   const serviceAvailable = canOpenService && Object.hasOwn(addressData, "source_work_type_id");
   const managerRef = useRef(null);
   const [workTypes, setWorkTypes] = useState([]);
+  useEffect(() => {
+    onWorksChange?.({ addressId, rows: workTypes });
+  }, [addressId, workTypes, onWorksChange]);
   const saving = useRef(new Set());
   const refreshAfterSave = () => {
     window.dispatchEvent(new Event("assignments:refresh"));

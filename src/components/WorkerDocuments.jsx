@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FaExternalLinkAlt, FaFileAlt, FaFileImage, FaFilePdf } from "react-icons/fa";
-import { fileName, isImageFile } from "../utils/filePresentation";
+import { fileName, isImageFile, workerDocumentSource } from "../utils/filePresentation";
 import { StorageLink } from "./StorageMedia";
 import PhotoUploader from "./PhotoUploader/PhotoUploader";
 import { formatWorkerDate } from "../utils/workerDate";
@@ -11,12 +11,13 @@ export default function WorkerDocuments({ documents, loading, error, onRetry, on
   const entries = [...(documents ?? [])]
     .sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""))
     .map(doc => {
-      const name = fileName(doc.file_url ?? "");
+      const source = workerDocumentSource(doc);
+      const name = fileName(source);
       const type = /\.pdf$/i.test(name) ? "pdf" : isImageFile(name) ? "image" : "file";
       const generic = type === "pdf" ? "PDF-документ" : type === "image" ? "Фото документа" : "Документ";
-      const title = /^[a-z0-9]+_\d{13}\.[a-z0-9]+$/i.test(name) ? generic : name;
-      return { doc, title, type };
-    });
+      const title = doc.title?.trim() || (/^[a-z0-9]+_\d{13}\.[a-z0-9]+$/i.test(name) ? generic : name);
+      return { doc, title, type, source };
+    }).filter(entry => entry.source);
   const visible = entries.filter(entry => filter === "all" || entry.type === filter);
 
   return (
@@ -36,12 +37,12 @@ export default function WorkerDocuments({ documents, loading, error, onRetry, on
         <button className={styles.profileRetry} type="button" onClick={onRetry}>Повторити</button>
       </p> : loading ? <p className={styles.profileMuted} role="status">Завантаження документів…</p>
         : visible.length > 0 ? <ul className={styles.documentList}>
-          {visible.map(({ doc, title, type }) => {
+          {visible.map(({ doc, title, type, source }) => {
             const Icon = type === "pdf" ? FaFilePdf : type === "image" ? FaFileImage : FaFileAlt;
             const added = doc.created_at && formatWorkerDate(doc.created_at);
             const label = type === "pdf" ? "PDF" : type === "image" ? "Зображення" : "Файл";
-            return <li key={doc.id ?? doc.file_url}>
-              <StorageLink bucket="worker-documents" href={doc.file_url}
+            return <li key={doc.id ?? source}>
+              <StorageLink bucket="worker-documents" href={source}
                 target="_blank" rel="noopener noreferrer" className={styles.docCard}>
                 <span className={styles.docIcon}><Icon aria-hidden="true" /></span>
                 <span className={styles.docText}><strong>{title}</strong>

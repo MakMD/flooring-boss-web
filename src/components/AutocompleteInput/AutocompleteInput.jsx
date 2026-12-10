@@ -1,81 +1,68 @@
-import { useState, useEffect } from "react";
+import { useMemo, useRef, useState } from "react";
 import styles from "./AutocompleteInput.module.css";
 
-const AutocompleteInput = ({
-  suggestions,
-  value,
-  onChange,
-  name,
-  placeholder,
-}) => {
-  const [filteredSuggestions, setFilteredSuggestions] = useState([]);
+const AutocompleteInput = ({ suggestions, value, onChange, name, placeholder }) => {
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const inputRef = useRef(null);
+  const filteredSuggestions = useMemo(() => {
+    if (!showSuggestions || !value) return [];
 
-  // Цей рядок тепер має з'явитися в консолі
-  useEffect(() => {
-    console.log("Suggestions received by AutocompleteInput:", suggestions);
-  }, [suggestions]);
+    const query = value.toLowerCase();
+    const prefixes = [];
+    const otherMatches = [];
 
-  const handleChange = (e) => {
-    const userInput = e.target.value;
-    onChange(e); // Завжди викликаємо onChange для батьківського компонента
-
-    if (userInput && suggestions.length > 0) {
-      const filtered = suggestions.filter(
-        (suggestion) =>
-          suggestion.toLowerCase().indexOf(userInput.toLowerCase()) > -1
-      );
-
-      filtered.sort((a, b) => {
-        const aStartsWith = a.toLowerCase().startsWith(userInput.toLowerCase());
-        const bStartsWith = b.toLowerCase().startsWith(userInput.toLowerCase());
-        if (aStartsWith && !bStartsWith) return -1;
-        if (!aStartsWith && bStartsWith) return 1;
-        return 0;
-      });
-
-      setFilteredSuggestions(filtered);
-      setShowSuggestions(true);
-    } else {
-      setShowSuggestions(false);
+    for (const suggestion of suggestions) {
+      if (typeof suggestion !== "string") continue;
+      const address = suggestion.toLowerCase();
+      if (address.startsWith(query)) prefixes.push(suggestion);
+      else if (address.includes(query)) otherMatches.push(suggestion);
     }
-  };
 
-  const handleClick = (suggestion) => {
-    const event = {
-      target: { name, value: suggestion },
-    };
-    onChange(event);
+    return [...prefixes, ...otherMatches];
+  }, [showSuggestions, suggestions, value]);
+
+  const choose = (suggestion) => {
+    onChange({ target: { name, value: suggestion } });
+    inputRef.current?.focus();
     setShowSuggestions(false);
   };
 
-  const suggestionsListComponent = (
-    <ul className={styles.suggestionsList}>
-      {filteredSuggestions.map((suggestion) => (
-        <li key={suggestion} onClick={() => handleClick(suggestion)}>
-          {suggestion}
-        </li>
-      ))}
-    </ul>
-  );
-
   return (
-    <div className={styles.autocompleteContainer}>
+    <div className={styles.autocompleteContainer}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setShowSuggestions(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && showSuggestions) {
+          inputRef.current?.focus();
+          setShowSuggestions(false);
+        }
+      }}>
       <input
+        ref={inputRef}
         type="text"
         name={name}
         value={value}
-        onChange={handleChange}
-        onFocus={handleChange} // Додано для показу підказок при фокусі, якщо вже щось введено
-        onBlur={() => setTimeout(() => setShowSuggestions(false), 150)} // Ховаємо список при втраті фокусу
+        onChange={(event) => {
+          onChange(event);
+          setShowSuggestions(true);
+        }}
+        onFocus={() => setShowSuggestions(true)}
         placeholder={placeholder}
+        aria-label={placeholder}
         className={styles.inputField}
         autoComplete="off"
       />
-      {showSuggestions &&
-        value &&
-        filteredSuggestions.length > 0 &&
-        suggestionsListComponent}
+      {filteredSuggestions.length > 0 && (
+        <ul className={styles.suggestionsList} aria-label="Address suggestions">
+          {filteredSuggestions.map((suggestion) => (
+            <li key={suggestion}>
+              <button type="button" onMouseDown={(event) => event.preventDefault()}
+                onClick={() => choose(suggestion)}>{suggestion}</button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 };

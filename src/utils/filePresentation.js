@@ -5,6 +5,10 @@ function storageFileName(reference) {
   const name = path.split('/').at(-1) || 'Файл';
   try { return decodeURIComponent(name); } catch { return name; }
 }
+export function workerDocumentSource(document) {
+  return document.file_url?.trim() || document.document_url?.trim() || "";
+}
+
 export function fileName(reference) {
   return storageFileName(reference).replace(floorPlanPrefix, "");
 }

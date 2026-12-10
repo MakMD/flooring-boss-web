@@ -1,164 +1,180 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { addDays, format } from "date-fns";
 import { uk } from "date-fns/locale";
-import { formatWorkerDate } from "../utils/workerDate";
-import { FaCheck, FaChevronLeft, FaChevronRight, FaRegCalendar, FaRegCalendarAlt, FaSearch } from "react-icons/fa";
+import { FaCalendarAlt, FaChevronLeft, FaChevronRight, FaClock, FaSearch, FaTimes, FaUsers } from "react-icons/fa";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
-import CalendarDayRow from "./CalendarDayRow.jsx";
-import { calendarAddress, calendarDate, calendarDays } from "../utils/calendarView.js";
-import { calendarProjectStatus } from "../utils/calendarWork.js";
-import { workerTaskOnDay } from "../utils/workAssignments.js";
+import { calendarAddress, calendarDate, calendarDays } from "../utils/calendarView";
+import { calendarProjectStatus } from "../utils/calendarWork";
+import { formatWorkerDate } from "../utils/workerDate";
+import { workerServiceTimeOnDay, workerTaskOnDay } from "../utils/workAssignments";
 import calendar from "../Pages/CalendarPage.module.css";
 import styles from "./WorkerCalendar.module.css";
 
+const plural = new Intl.PluralRules("uk");
+const workLabel = { one: "робота", few: "роботи", many: "робіт" };
 const completed = ({ status }) => status === "Ready" || status === "Completed";
 
-function WorkerCalendarCard({ task, teammates, onOpen }) {
-  const address = calendarAddress(task.address);
+function WorkerCalendarCard({ task, day, teammates, onOpen }) {
+  const address = calendarAddress(task.address || "Адресу не вказано");
   const teamId = useId();
-  const ready = completed(task);
+  const state = completed(task) ? "ready" : task.status === "Not Finished" ? "unfinished" : "assigned";
   const status = task.status === "Assigned" ? "Призначено" : calendarProjectStatus(task.status);
-  const statusStyle = ready ? calendar.statusReady :
-    task.status === "Not Finished" ? calendar.statusUnfinished : calendar.statusProgress;
+  const serviceTime = workerServiceTimeOnDay(task, day)?.slice(0, 5);
+
   return (
-    <article className={`${calendar.card} ${styles.workerCard}`}
-      data-work-state={ready ? "ready" : task.status === "Not Finished" ? "unfinished" : "assigned"}>
-      <button type="button" className={`${calendar.cardLink} ${styles.cardButton}`}
-        aria-label={task.task_name + ", " + task.address}
-        aria-describedby={teammates?.length ? teamId : undefined} onClick={onOpen}>
-        <strong className={`${calendar.cardAddress} ${styles.address}`}>{address.street}</strong>
-        {address.city && <span className={calendar.city}>{address.city}</span>}
-        <span className={`${calendar.workSummary} ${styles.workName}`}>{task.task_name}</span>
-        {task.builder_name && <span className={calendar.cardMeta}>{task.builder_name}</span>}
-        {teammates?.length > 0 && <span id={teamId} className={styles.crewNames}>Колеги: {teammates.join(", ")}</span>}
-        <span className={`${calendar.cardFooter} ${styles.cardFooter}`}>
-          <span className={`${calendar.status} ${statusStyle}`}>{ready && <FaCheck aria-hidden="true" />} {status}</span>
+    <li className={styles.card} data-work-state={state}>
+      <button type="button" className={styles.cardButton}
+        aria-label={task.task_name + ", " + (task.address || "Адресу не вказано")}
+        aria-describedby={teammates?.length ? teamId : undefined}
+        onClick={event => onOpen(task, day, event.currentTarget)}>
+        <span className={styles.cardHead}>
+          <strong>{task.task_name}</strong>
+          <FaChevronRight aria-hidden="true" />
         </span>
+        <span className={styles.address}>{address.street}{address.city && ", " + address.city}</span>
+        {(task.builder_name || serviceTime) && <span className={styles.cardMeta}>
+          {serviceTime && <time dateTime={task.service_time}><FaClock aria-hidden="true" /> {serviceTime}</time>}
+          {task.builder_name && <span>{task.builder_name}</span>}
+        </span>}
+        {teammates?.length > 0 && <span id={teamId} className={styles.crewNames}>
+          <FaUsers aria-hidden="true" /> {teammates.join(", ")}
+        </span>}
+        <span className={styles.status}>{status}</span>
       </button>
-    </article>
+    </li>
   );
 }
 
 export default function WorkerCalendar({ date, today, tasks, loading, viewMode, onViewModeChange, teams, onDateChange, onOpenTask }) {
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
   const searchId = useId();
   const searchInput = useRef(null);
-  const searchToggle = useRef(null);
+  const filterId = useId();
   const selectedDay = format(date, "yyyy-MM-dd");
-  const days = useMemo(() => calendarDays(selectedDay, viewMode), [selectedDay, viewMode]);
-
-  const available = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return tasks.filter(task =>
-      (task.address || "").toLowerCase().includes(query) ||
-      (task.task_name || "").toLowerCase().includes(query),
+  const week = useMemo(() => calendarDays(selectedDay), [selectedDay]);
+  const isWeek = viewMode === "week";
+  const query = search.trim().toLocaleLowerCase("uk");
+  const hasFilters = Boolean(query || filter !== "all");
+  const weekTasks = useMemo(() => {
+    const matches = tasks.filter(task =>
+      (filter === "all" || completed(task) === (filter === "completed")) &&
+      (!query || [task.address, task.task_name, task.builder_name].some(value =>
+        value?.toLocaleLowerCase("uk").includes(query))),
     );
-  }, [tasks, search]);
-  const scheduled = available.filter(task => days.some(day => workerTaskOnDay(task, day)));
-  const finishedCount = scheduled.filter(completed).length;
-  const shown = scheduled.filter(task => filter === "all" || completed(task) === (filter === "completed"));
-  const dayLabel = formatWorkerDate(selectedDay);
-  const firstDay = calendarDate(days[0]);
-  const lastDay = calendarDate(days.at(-1));
+    return new Map(week.map(day => [day, matches.filter(task => workerTaskOnDay(task, day))]));
+  }, [tasks, filter, query, week]);
+  const visibleDays = isWeek ? week.filter(day => weekTasks.get(day).length > 0) :
+    weekTasks.get(selectedDay).length > 0 ? [selectedDay] : [];
+
+  const firstDay = calendarDate(week[0]);
+  const lastDay = calendarDate(week.at(-1));
   const sameMonth = firstDay.getMonth() === lastDay.getMonth();
-  const period = viewMode === "day" ? dayLabel :
-    format(firstDay, sameMonth ? "d" : "d MMMM", { locale: uk }) +
-    "–" + formatWorkerDate(format(lastDay, "yyyy-MM-dd"));
-  const changePeriod = (direction) => onDateChange(addDays(date, direction * (viewMode === "week" ? 7 : 1)));
+  const period = isWeek ? format(firstDay, sameMonth ? "d" : "d MMMM", { locale: uk }) +
+    "–" + formatWorkerDate(week.at(-1)) : formatWorkerDate(selectedDay);
 
-  useEffect(() => {
-    if (searchOpen) searchInput.current?.focus();
-  }, [searchOpen]);
+  function chooseDay(day) {
+    onDateChange(calendarDate(day));
+    onViewModeChange("day");
+  }
 
-  const dayContents = (day, value) => {
+  function resetFilters() {
+    setSearch("");
+    setFilter("all");
+    searchInput.current?.focus();
+  }
+
+  function renderDatePickerDay(day, value) {
     const key = format(value, "yyyy-MM-dd");
-    const dayTasks = tasks.filter(task => workerTaskOnDay(task, key));
-    return <div className={calendar.dateCell}>{day}
-      {dayTasks.length > 0 && <span className={`${calendar.indicator} ${dayTasks.every(completed) ?
-        calendar.indicatorGreen : calendar.indicatorRed}`} />}
-    </div>;
-  };
+    return <span className={styles.pickerDay}>{day}
+      {tasks.some(task => workerTaskOnDay(task, key)) && <span aria-hidden="true" />}
+    </span>;
+  }
 
   return (
     <section className={styles.workerCalendar} aria-label="Мій календар">
-      <div className={`${calendar.stickyControls} ${styles.controls}`}>
-        <div className={`${calendar.navbar} ${styles.toolbar}`}>
-          <div className={`${calendar.navGroup} ${styles.dateNavigation}`}>
-            <button type="button" className={calendar.iconBtn}
-              aria-label={viewMode === "week" ? "Попередній тиждень" : "Попередній день"}
-              onClick={() => changePeriod(-1)}><FaChevronLeft /></button>
+      <div className={styles.scheduleControls}>
+        <div className={styles.toolbar}>
+          <div className={styles.dateNavigation}>
+            <button type="button" aria-label={isWeek ? "Попередній тиждень" : "Попередній день"}
+              onClick={() => onDateChange(addDays(date, isWeek ? -7 : -1))}>
+              <FaChevronLeft aria-hidden="true" />
+            </button>
             <DatePicker selected={date} onChange={value => { if (value) onDateChange(value); }}
-              locale={uk} renderDayContents={dayContents} calendarClassName={calendar.customCalendar}
-              customInput={<button type="button" className={calendar.datePickerBtn}>{period}<FaRegCalendarAlt /></button>} />
-            <button type="button" className={calendar.iconBtn}
-              aria-label={viewMode === "week" ? "Наступний тиждень" : "Наступний день"}
-              onClick={() => changePeriod(1)}><FaChevronRight /></button>
-          </div>
-          <div className={`${calendar.dateExtras} ${styles.todayAction}`}>
-            <button type="button" className={calendar.textBtn}
-              onClick={() => onDateChange(calendarDate(today))}>
-              {viewMode === "week" ? "Поточний тиждень" : "Сьогодні"}
+              locale={uk} renderDayContents={renderDatePickerDay} calendarClassName={calendar.customCalendar}
+              customInput={<button type="button" className={styles.datePicker} aria-label={"Вибрати дату, " + period}>
+                <span>{period}</span><FaCalendarAlt aria-hidden="true" />
+              </button>} />
+            <button type="button" aria-label={isWeek ? "Наступний тиждень" : "Наступний день"}
+              onClick={() => onDateChange(addDays(date, isWeek ? 7 : 1))}>
+              <FaChevronRight aria-hidden="true" />
             </button>
           </div>
-          <div className={`${calendar.summaryBadges} ${styles.summary}`} role="status">
-            <span>Робіт: {loading ? "…" : shown.length}</span>
-          </div>
-          <div className={`${calendar.viewControls} ${styles.viewModes}`} role="group" aria-label="Період календаря">
-            <button type="button" className={calendar.textBtn} aria-pressed={viewMode === "day"}
-              onClick={() => onViewModeChange("day")}><FaRegCalendar /> День</button>
-            <button type="button" className={calendar.textBtn} aria-pressed={viewMode === "week"}
-              onClick={() => onViewModeChange("week")}><FaRegCalendarAlt /> Тиждень</button>
-          </div>
-          <div className={`${calendar.filterBar} ${styles.filters}`}>
-            <button type="button" ref={searchToggle} className={`${calendar.searchToggle} ${styles.searchButton}`}
-              aria-expanded={searchOpen} aria-controls={searchId}
-              onClick={() => setSearchOpen(value => !value)}>
-              <FaSearch /><span>Пошук</span>
-              {search.trim() && <span title={search} className={calendar.searchActive} aria-label="Пошук застосовано">●</span>}
-            </button>
-            <div className={`${calendar.projectTabs} ${styles.statusFilters}`} role="group" aria-label="Статус роботи">
-              {[
-                ["all", "Усі", scheduled.length],
-                ["active", "В роботі", scheduled.length - finishedCount],
-                ["completed", "Завершені", finishedCount],
-              ].map(([key, label, count]) => (
-                <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
-                  {label} ({count})
-                </button>
-              ))}
-            </div>
-            <div id={searchId} className={styles.searchField} hidden={!searchOpen}>
-              <FaSearch aria-hidden="true" />
-              <input ref={searchInput} aria-label="Пошук за адресою або роботою"
-                placeholder="Адреса або робота…" value={search}
-                onChange={event => setSearch(event.target.value)} onKeyDown={event => {
-                  if (event.key !== "Escape") return;
-                  setSearchOpen(false);
-                  searchToggle.current?.focus();
-                }} />
-              {search && <button type="button" className={styles.clearSearch} aria-label="Очистити пошук"
-                onClick={() => {
-                  setSearch("");
-                  searchInput.current?.focus();
-                }}>×</button>}
+          <div className={styles.periodActions}>
+            <button type="button" className={styles.today} onClick={() => chooseDay(today)}>Сьогодні</button>
+            <div className={styles.viewModes} role="group" aria-label="Вигляд календаря">
+              <button type="button" aria-pressed={!isWeek} onClick={() => onViewModeChange("day")}>День</button>
+              <button type="button" aria-pressed={isWeek} onClick={() => onViewModeChange("week")}>Тиждень</button>
             </div>
           </div>
         </div>
-      </div>
-      {loading ? <p className={calendar.loadingText}>Завантаження робіт…</p> :
-        <div className={`${calendar.weekRows} ${styles.days}`} data-view={viewMode}>
-          {days.map(day => {
-            const items = shown.filter(task => workerTaskOnDay(task, day));
-            return <CalendarDayRow key={day} dateKey={day} items={items}
-              today={day === today} showAll={viewMode === "day"} stackOnMobile datePattern="EEEEEE, d MMM" itemLabel="роботи"
-              summary={"Робіт: " + items.length} emptyText="Немає робіт на цю дату."
-              renderItem={task => <WorkerCalendarCard key={task.id} task={task}
-                teammates={teams.get(day + "/" + task.id)}
-                onOpen={event => onOpenTask(task, day, event.currentTarget)} />} />;
+
+        <div className={styles.weekStrip} role="group" aria-label="Дні тижня">
+          {week.map(day => {
+            const value = calendarDate(day);
+            const count = weekTasks.get(day).length;
+            return <button type="button" key={day} onClick={() => chooseDay(day)}
+              aria-pressed={!isWeek && day === selectedDay} aria-current={day === today ? "date" : undefined}
+              aria-label={formatWorkerDate(day) + (loading ? "" : ", робіт " + count)}>
+              <span className={styles.weekday}>{format(value, "EEEEEE", { locale: uk })}</span>
+              <strong>{value.getDate()}</strong>
+              <span className={styles.dayCount} data-has-work={count > 0}>{loading ? "…" : count || "–"}</span>
+            </button>;
           })}
+        </div>
+
+        <div className={styles.filters}>
+          <div className={styles.search}>
+            <label htmlFor={searchId} className={styles.visuallyHidden}>Пошук за адресою, роботою або білдером</label>
+            <FaSearch aria-hidden="true" />
+            <input ref={searchInput} id={searchId} type="search" placeholder="Адреса, робота або білдер" value={search}
+              onChange={event => setSearch(event.target.value)} />
+            {search && <button type="button" aria-label="Очистити пошук" onClick={() => {
+              setSearch("");
+              searchInput.current?.focus();
+            }}>
+              <FaTimes aria-hidden="true" />
+            </button>}
+          </div>
+          <label htmlFor={filterId} className={styles.visuallyHidden}>Статус роботи</label>
+          <select id={filterId} value={filter} onChange={event => setFilter(event.target.value)}>
+            <option value="all">Усі роботи</option>
+            <option value="active">Незавершені</option>
+            <option value="completed">Завершені</option>
+          </select>
+        </div>
+      </div>
+
+      {loading ? <p className={styles.feedback} role="status">Завантаження робіт…</p> :
+        visibleDays.length === 0 ? <div className={styles.feedback}>
+          <p role="status">{hasFilters ? "За цими умовами робіт немає." :
+            isWeek ? "На цей тиждень робіт немає." : "На цей день робіт немає."}</p>
+          {hasFilters && <button type="button" onClick={resetFilters}>Скинути фільтри</button>}
+        </div> :
+        <div className={styles.agenda}>
+          {visibleDays.map(day => (
+            <section key={day} className={styles.dayGroup} data-today={day === today}>
+              <header className={styles.dayHeader}>
+                <h2><time dateTime={day}>{formatWorkerDate(day)}</time></h2>
+                <span>{day === today ? "Сьогодні · " : ""}{weekTasks.get(day).length} {workLabel[plural.select(weekTasks.get(day).length)] ?? "робіт"}</span>
+              </header>
+              <ul className={styles.cardList}>
+                {weekTasks.get(day).map(task => <WorkerCalendarCard key={task.id} task={task} day={day}
+                  teammates={teams.get(day + "/" + task.id)} onOpen={onOpenTask} />)}
+              </ul>
+            </section>
+          ))}
         </div>}
     </section>
   );

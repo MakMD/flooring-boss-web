@@ -37,20 +37,22 @@
   color: var(--color-text-primary);
 }
 
-@media (max-width: var(--breakpoint-md)) {
-  /* ВИКОРИСТАННЯ */
+@media screen and (max-width: 767px) {
+  .pageContainer {
+    padding: 12px 0;
+  }
   .header {
     flex-direction: column;
-    gap: 16px;
+    gap: 12px;
   }
   .pageTitle {
     order: -1;
     font-size: 1.75rem;
+    overflow-wrap: anywhere;
   }
-  .toolbar {
-    margin-bottom: 24px;
-  }
-  .searchInput {
-    width: 100%;
+  .controls {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
   }
 }

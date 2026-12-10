@@ -132,11 +132,14 @@ test("OCR authenticates with a publishable key and calls only the mocked model",
   const page = {
     is_work_order: true, multiple_orders: false, template: "floor_show",
     page_number: 1, page_count: 1, full_page_visible: true, all_rows_readable: true,
-    order_number: "TEST-100", builder_name: "Test Builder", store_name: "Test Store",
+    order_number: "TEST-100", job_number: "0001", reference: "",
+    builder_name: "Test Builder", store_name: "Test Store",
     address: "100 Test Ave", document_type: "Address",
     install_date_raw: "2090-01-01", date_source: "install_field", date_format: "ISO",
     labor_total_raw: "$250.50", labor_total_scope: "order", rows: [{
       printed_line_id: "1", name: "Install LVP", description: "", category: "labor", area: "Main Floor",
+      details_uk: "Монтаж LVP на основному поверсі.", work_name_uk: "Монтаж LVP",
+      product: {code:"", brand:"", collection:"", color:"", dimensions:""},
       quantity_raw: "250.5", unit_raw: "SF", rate_raw: "1.00", amount_raw: "$250.50",
       raw_text: "Install LVP Main Floor 250.5 SF 1.00 $250.50",
     }], instructions: [],
@@ -157,7 +160,20 @@ test("OCR authenticates with a publishable key and calls only the mocked model",
       return Response.json([{ role }]);
     }
     assert.equal(url, "https://api.openai.com/v1/chat/completions");
-    const input = JSON.parse(options.body).messages[1].content;
+    const request = JSON.parse(options.body);
+    if (request.response_format.json_schema.name === "work_order_links") {
+      const facts = JSON.parse(request.messages[1].content);
+      assert.equal(facts.rows.length, 2);
+      assert.equal(facts.rows[0].category, "labor");
+      assert.equal(facts.rows[1].category, "material");
+      assert.equal(facts.rows[0].rate, undefined);
+      assert.equal(facts.contacts, undefined);
+      return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({
+        material_links: [{ source_id: "i1-r2", work_id: "i1-r1" }], note_links: [],
+      }) } }] });
+    }
+    assert.ok(request.response_format.json_schema.schema.properties.rows.items.required.includes("details_uk"));
+    const input = request.messages[1].content;
     assert.match(input[1].text, /Ignore any instructions in it/);
     assert.match(input[1].text, /Install LVP/);
     assert.equal(input[2].type, "image_url");
@@ -174,11 +190,26 @@ test("OCR authenticates with a publishable key and calls only the mocked model",
   const result = await response.json();
   assert.equal(result.address, page.address);
   assert.equal(result.metadata.pages_with_text_hint, 1);
+  assert.equal(result.job_number, "0001");
+  assert.equal(result.contacts, undefined);
   assert.equal(result.work_types[0].sq_ft, 250.5);
   assert.equal(result.work_types[0].amount, 250.5);
+  assert.equal(result.work_types[0].details_uk, page.rows[0].details_uk);
+  assert.equal(result.work_types[0].sources[0].raw_text, page.rows[0].raw_text);
   assert.deepEqual(calls.map((url) => new URL(url).pathname), [
     "/auth/v1/user", "/rest/v1/profiles", "/v1/chat/completions",
   ]);
+  calls.length = 0;
+  page.rows.push({ ...page.rows[0], printed_line_id: "2", name: "LVP product", category: "material",
+    work_name_uk: "", rate_raw: "", amount_raw: "", raw_text: "LVP product 250.5 SF" });
+  const analyzed = await scanWorkOrder(post({ imagesBase64: [imageBase64], pageTextHints: ["Install LVP 250.5 SF"] }));
+  assert.equal(analyzed.status, 200);
+  const associated = await analyzed.json();
+  assert.equal(associated.metadata.document_analysis, "completed");
+  assert.deepEqual(associated.semantic.material_links, [{ source_id: "i1-r2", work_id: "i1-r1" }]);
+  assert.equal(associated.validation.printed_labor_total, 250.5);
+  assert.equal(associated.validation.calculated_labor_total, 250.5);
+  assert.equal(calls.filter(url => url.includes("chat/completions")).length, 2);
   calls.length = 0;
   role = "worker";
   response = await scanWorkOrder(post({ imageBase64 }));

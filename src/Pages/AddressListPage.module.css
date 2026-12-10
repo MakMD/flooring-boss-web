@@ -407,6 +407,7 @@
 .projectReceipt a { color: var(--color-text-primary); font-weight: 600; text-underline-offset: 3px; }
 
 .scanReview {
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   overflow-wrap: anywhere;
   display: grid;
@@ -424,6 +425,105 @@
   background: color-mix(in srgb, var(--color-danger) 8%, var(--color-surface));
   color: var(--color-text-primary);
 }
+
+.scanReviewSummary,
+.scanRowDetails {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.scanReviewSummary {
+  width: 100%;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.scanReviewSummary a {
+  color: var(--color-text-primary);
+  text-decoration: underline;
+}
+
+.scanFileNotice,
+.scanSuggestions {
+  width: 100%;
+  box-sizing: border-box;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
+}
+
+.scanSuggestions > div {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+
+.scanRowDetails {
+  grid-column: 1 / -1;
+  font-size: .875rem;
+}
+
+.scanRowDetails details {
+  max-width: 100%;
+}
+
+.scanRowDetails summary {
+  cursor: pointer;
+}
+
+.scanRowDetails p {
+  white-space: pre-wrap;
+  margin-top: 4px;
+}
+
+.scanSourceDialog {
+  width: min(820px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+}
+
+.scanSourceDialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+.scanSourceDialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.scanSourceDialog h3 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+}
+
+.scanFullPage {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.scanPicker button,
+.scanReview button,
+.scanSourceDialog button {
+  max-width: 100%;
+  white-space: normal;
+}
+
 .scanReview h3, .scanReview p { margin: 0; }
 .scanReview h3 { font-family: var(--font-heading); font-size: 1rem; }
 .scanRows { width: 100%; list-style: none; margin: 0; padding: 0; }
@@ -560,6 +660,7 @@
   .activeFilters { max-height: 18dvh; overflow-y: auto; }
 }
 .scanPicker {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 8px;
   min-width: 0;

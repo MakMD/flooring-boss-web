@@ -26,6 +26,8 @@ import commonStyles from "../styles/common.module.css";
 import toast from "react-hot-toast";
 import FileUpload from "../components/FileUpload/FileUpload";
 import AddressFileGallery from "../components/AddressFileGallery";
+import WorkerVisitBriefEditor from "../components/WorkerVisitBriefEditor";
+import ScanDocumentDetails from "../components/ScanDocumentDetails.jsx";
 import { useAdminLists } from "../hooks/useAdminLists";
 import WorkTypesManager from "../components/WorkTypesManager/WorkTypesManager";
 import { StorageImage, StorageLink } from "../components/StorageMedia";
@@ -55,6 +57,18 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
   const navigate = useNavigate();
 
   const [addressData, setAddressData] = useState(null);
+  const [scanDetails, setScanDetails] = useState(null);
+  const [reviewWorks, setReviewWorks] = useState(null);
+  const scannedAddressId = !embedded && addressData?.scan_import_id ? addressData.id : null;
+  useEffect(() => {
+    if (!scannedAddressId) return;
+    const controller = new AbortController();
+    supabase.from("work_order_scan_details").select("address_id, details").eq("address_id", scannedAddressId)
+      .abortSignal(controller.signal).maybeSingle().then(({ data }) => {
+        if (!controller.signal.aborted) setScanDetails(data);
+      });
+    return () => controller.abort();
+  }, [scannedAddressId]);
   const sourceAddressId = addressData?.source_address_id;
   const [sourceAddress, setSourceAddress] = useState(null);
   useEffect(() => {
@@ -412,6 +426,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
 
   const source = sourceAddressId != null && sourceAddress?.id === sourceAddressId ? sourceAddress : null;
   const isService = addressData.project_type === "Service";
+  const documentDetails = scanDetails?.address_id === addressData.id ? scanDetails.details : null;
   const addressFiles = (addressData.files ?? []).filter(Boolean);
   const inheritedFiles = (source?.files ?? []).filter(file => file && !addressFiles.includes(file));
   const isOriginalFile = file => !isFloorPlanFile(file) && file.includes("original-photos");
@@ -433,10 +448,19 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
   const standardFiles = addressFiles.filter(isStandardFile);
 
   const aiNotes = addressData.ai_translation || "";
+  const currentWorks = String(reviewWorks?.addressId) === String(addressId) ? reviewWorks.rows : [];
+  const reviewText = [
+    aiNotes,
+    currentWorks.length && "Роботи для звірки\n" + currentWorks.map((work, index) =>
+      `${index + 1}. ${workDisplayName(work, "Робота")}\n${work.notes || work.line_notes || ""}`.trim()).join("\n\n"),
+    documentDetails?.materials?.length && "Матеріали\n" + documentDetails.materials.map(item =>
+      [item.name, item.quantity != null && `${item.quantity} ${item.unit || ""}`, item.work_name].filter(Boolean).join(" · ")).join("\n"),
+    documentDetails?.unresolved?.length && "Потребує звірки\n" + documentDetails.unresolved.map(note => note.text).join("\n"),
+  ].filter(Boolean).join("\n\n");
   const notesLimit = embedded ? 240 : 360;
-  const notesExcerpt = aiNotes.split("\n").slice(0, 4).join("\n").slice(0, notesLimit);
-  const hasMoreAiNotes = notesExcerpt.length < aiNotes.length;
-  const aiNotesPreview = hasMoreAiNotes && !showFullAiNotes ? notesExcerpt.trimEnd() + "…" : aiNotes;
+  const notesExcerpt = reviewText.split("\n").slice(0, 4).join("\n").slice(0, notesLimit);
+  const hasMoreAiNotes = notesExcerpt.length < reviewText.length;
+  const aiNotesPreview = hasMoreAiNotes && !showFullAiNotes ? notesExcerpt.trimEnd() + "…" : reviewText;
 
   const projectStatus = (
     <select
@@ -593,7 +617,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
             </div>
 
             {(embedded || uniqueOriginals.length > 0 ||
-              addressData.ai_translation || source?.notes ||
+              addressData.ai_translation || currentWorks.length > 0 || documentDetails || source?.notes ||
               isEditing) && (
               <div className={styles.detailCard}>
                 <h3>{sourceAddressId != null ? "Скани та інструкції ордера" : "Scanned Document & AI Notes"}</h3>
@@ -643,7 +667,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
                       <div style={{ whiteSpace: "pre-wrap" }}>{source.notes}</div>
                     </div>}
                     <div className={styles.scanGroup}>
-                      <h4>AI Instructions / Translation</h4>
+                      <h4>AI Instructions · Зведення для адміністратора</h4>
                       {isEditing ? (
                         <textarea
                           name="ai_translation"
@@ -656,7 +680,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
                         />
                       ) : (
                         <div className={styles.aiNotesBox}>
-                          {aiNotes ? (
+                          {reviewText ? (
                             <>
                               <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{aiNotesPreview}</p>
                               {hasMoreAiNotes && <button type="button"
@@ -667,13 +691,14 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
                             </>
                           ) : (
                             <span className={styles.noItemsMessage}>
-                              No AI instructions available.
+                              Інструкцій та робіт ще немає.
                             </span>
                           )}
                         </div>
                       )}
                     </div>
                   </div>
+                  <ScanDocumentDetails details={documentDetails} hideReviewGroups />
                 </div>
               </div>
             )}
@@ -1008,6 +1033,9 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
                   <AddressFileGallery key={sourceAddressId} files={sourceFloorPlans} bucket={BUCKET_NAME}
                     onImageClick={openLightbox} />
                 </section>}
+                <WorkerVisitBriefEditor key={addressId} addressId={addressId}
+                  files={[...floorPlans, ...sourceFloorPlans]} sourceBucket={BUCKET_NAME} aiNotes={aiNotes}
+                  scopedGeneral={documentDetails?.scopedGeneral} />
               </div>
             </section>
 
@@ -1031,6 +1059,8 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
             <h3>Work Types & Payments</h3>
             <div className={styles.cardContentWrapper}>
               <WorkTypesManager
+                key={addressId}
+                onWorksChange={setReviewWorks}
                 addressId={addressId}
                 addressData={addressData}
                 onSaved={onSaved}

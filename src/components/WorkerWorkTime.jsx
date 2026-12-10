@@ -29,28 +29,47 @@ export default function WorkerWorkTime({ workId, workerId, day, editable, schedu
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const saving = useRef(false);
+  const loadVersion = useRef(0);
 
   useEffect(() => {
     if (scheduledForLater) return;
-    let current = true;
-    supabase.from("worker_work_time").select("started_at, finished_at").eq("work_type_id", workId)
-      .eq("worker_id", workerId).eq("work_day", day).maybeSingle().then(({ data, error: loadError }) => {
-        if (!current) return;
-        setLoaded(true);
-        if (["PGRST205", "42P01"].includes(loadError?.code)) {
-          setAvailable(false);
-        } else if (loadError) {
-          setError("Не вдалося завантажити час роботи.");
-        } else {
-          setEntry(data);
-        }
-      });
-    return () => { current = false; };
+    let controller;
+    const read = async () => {
+      if (saving.current) return;
+      const version = ++loadVersion.current;
+      controller?.abort();
+      const request = new AbortController();
+      controller = request;
+      const { data, error: loadError } = await supabase.from("worker_work_time")
+        .select("started_at, finished_at").eq("work_type_id", workId)
+        .eq("worker_id", workerId).eq("work_day", day).abortSignal(request.signal).maybeSingle();
+      if (request.signal.aborted || version !== loadVersion.current) return;
+
+      setLoaded(true);
+      const missing = ["PGRST205", "42P01"].includes(loadError?.code);
+      setAvailable(!missing);
+      setError(loadError && !missing ? "Не вдалося завантажити час роботи." : "");
+      if (!loadError || missing) setEntry(data ?? null);
+    };
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") read();
+    };
+    read();
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    window.addEventListener("focus", refreshIfVisible);
+    window.addEventListener("online", refreshIfVisible);
+    return () => {
+      controller?.abort();
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+      window.removeEventListener("focus", refreshIfVisible);
+      window.removeEventListener("online", refreshIfVisible);
+    };
   }, [workId, workerId, day, scheduledForLater, retry]);
 
   async function record() {
     if (saving.current || !editable || !loaded || entry?.finished_at) return;
     saving.current = true;
+    loadVersion.current += 1;
     setPending(true);
     setError("");
     try {
@@ -60,7 +79,7 @@ export default function WorkerWorkTime({ workId, workerId, day, editable, schedu
       if (saveError || !data) throw saveError || new Error();
       setEntry(data);
     } catch {
-      setError("Не вдалося підтвердити дію. Спробуйте ще раз.");
+      setError("Не вдалося підтвердити дію. Оновіть час, щоб побачити, чи її зафіксовано.");
     } finally {
       saving.current = false;
       setPending(false);
@@ -93,7 +112,7 @@ export default function WorkerWorkTime({ workId, workerId, day, editable, schedu
       {started && !finished && <ElapsedWorkTime startedAt={entry.started_at} />}
       {entry && <WorkTimeDetails entry={entry} day={day} />}
       {!blockedMessage && loaded && editable && !entry && !error && <p>Почніть, коли беретеся до завдання. Ми зафіксуємо час для звіту.</p>}
-      {!blockedMessage && loaded && editable && (!error || entry) && (!finished || onReport) && (
+      {!blockedMessage && loaded && editable && !error && (!finished || onReport) && (
         <button type="button" className={styles.workTimeAction}
           aria-controls={finished ? "worker-task-daily-report" : undefined}
           data-finish={started && !finished} aria-busy={pending} disabled={pending} onClick={finished ? onReport : record}>

@@ -7,6 +7,7 @@ import { hasCrew } from "../utils/workAssignments.js";
 import { readWithCustomWorkName } from "../utils/workDetails.js";
 import CalendarPreview from "../components/CalendarPreview.jsx";
 import CalendarDayRow from "../components/CalendarDayRow.jsx";
+import CalendarVisitAttention from "../components/CalendarVisitAttention.jsx";
 import { calendarDayPeople, calendarDayProjects, calendarWorkSummary, calendarPrintPersonName, calendarProjectStatus, calendarWorkRows, groupCalendarDayWorks, groupDayPeopleByAddress } from "../utils/calendarWork.js";
 import { uk } from "date-fns/locale";
 import { Link } from "react-router-dom";
@@ -42,6 +43,7 @@ import {
 import { supabase } from "../supabaseClient";
 import toast from "react-hot-toast";
 import styles from "./CalendarPage.module.css";
+import { useAlbertaDay } from "../hooks/useAlbertaDay.js";
 import { calgaryToday, calendarDate, calendarDays, calendarWorkers, calendarProjectsOnDay, calendarSummary, calendarAddress, calendarUnassigned, calendarFilterOptions, filterCalendarEvents, calendarOrderNumber, calendarOrderDate } from "../utils/calendarView.js";
 
 const InlineAddressDetails = lazy(() => import("./AddressDetailsPage.jsx"));
@@ -367,7 +369,7 @@ const CalendarPage = () => {
   const previousAddress = inlineIndex > 0 ? filteredEvents[inlineIndex - 1] : null;
   const nextAddress = inlineIndex >= 0 ? filteredEvents[inlineIndex + 1] : null;
   const summary = calendarSummary(filteredEvents, datesToRender);
-  const todayKey = format(calgaryToday(), "yyyy-MM-dd");
+  const todayKey = useAlbertaDay();
   const addressCount = periodEvents.filter((event) => event.project_type === "Address").length;
   const serviceCount = periodEvents.filter((event) => event.project_type === "Service").length;
   const goToCurrentWeek = () => {
@@ -467,6 +469,7 @@ const CalendarPage = () => {
           </div>
         </section> : <div className={`${styles.weekRows} ${styles.fillWeek}`}>{datesToRender.map(key => <CalendarDay key={key} dateKey={key}
         events={calendarProjectsOnDay(filteredEvents, key)} today={key === todayKey} onQuickAssign={setQuickAssignment} />)}</div>}
+    {dayView && !loading && !loadError && <CalendarVisitAttention key={dateKey} day={dateKey} projects={periodEvents} />}
     {dayView && !loading && !loadError && <section className={styles.dayAllocation}
       id="calendar-day-allocation" tabIndex={-1} aria-label="Розподіл робіт">
       <UnassignedDayWorks entries={dayGroups.find(group => group.id == null)?.entries ?? []} onOpen={openInlineAddress} />

@@ -1,4 +1,4 @@
-import { mergeWorkerSchedule, workerBuilderDetails, workerTaskOnDay } from "../utils/workAssignments.js";
+import { mergeWorkerSchedule, workerAddressDetails, workerServiceTimeOnDay, workerTaskOnDay } from "../utils/workAssignments.js";
 import { calendarDate as dateFromKey, calendarDays } from "../utils/calendarView.js";
 import { readCalendarPages } from "../utils/calendarPagination.js";
 import { readWithCustomWorkName, workDisplayName } from "../utils/workDetails.js";
@@ -11,6 +11,8 @@ import toast from "react-hot-toast";
 import PhotoUploader from "../components/PhotoUploader/PhotoUploader";
 import WorkerDailyReport from "../components/WorkerDailyReport";
 import WorkerWorkTime from "../components/WorkerWorkTime";
+import WorkerVisitBrief from "../components/WorkerVisitBrief";
+import { stripWorkPrices } from "../utils/workerInstructions.js";
 import WorkerTaskNoteEditor, { WorkerTaskNotes } from "../components/WorkerTaskNoteEditor";
 import WorkerCalendar from "../components/WorkerCalendar";
 import WorkerReference, { BuilderInstructionContent } from "../components/WorkerReference";
@@ -19,6 +21,7 @@ import WorkerNotifications from "../components/WorkerNotifications";
 import { workerNotificationDay, visibleWorkerNotifications } from "../utils/workerNotifications";
 import { formatWorkerDate } from "../utils/workerDate";
 import { assignmentWindow } from "../utils/activeAssignments";
+import { useAlbertaDay } from "../hooks/useAlbertaDay.js";
 import {
   FaClipboardList,
   FaUser,
@@ -65,19 +68,21 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   const [isTargetResolved, setIsTargetResolved] = useState(false);
 
   const [activeTab, setActiveTab] = useState("work");
+  const localToday = useAlbertaDay();
   const [loading, setLoading] = useState(false);
 
   const [myTasks, setMyTasks] = useState([]);
   const taskRequest = useRef(0);
   const [openedWork, setOpenedWork] = useState(null);
-  const selectedTask = openedWork?.task;
+  const currentTask = openedWork && myTasks.find(task => task.id === openedWork.task.id);
+  const selectedTask = currentTask || openedWork?.task;
   const workDay = openedWork?.day;
   const taskTrigger = useRef(null);
   const taskBackButton = useRef(null);
   const dailyReportSection = useRef(null);
   const [reportActions, setReportActions] = useState(null);
   const [calendarDate, setCalendarDate] = useState(workerToday);
-  const [calendarView, setCalendarView] = useState("week");
+  const [calendarView, setCalendarView] = useState("day");
   const selectedDay = format(calendarDate, "yyyy-MM-dd");
   const visibleDays = calendarDays(selectedDay, calendarView);
   const firstDay = visibleDays[0];
@@ -108,13 +113,15 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   const accountName = [profile.first_name, profile.last_name].map(part => part?.trim()).filter(Boolean).join(" ");
   const profileName = accountName && accountName !== "Працівник" ? accountName : targetName?.trim() || "Працівник";
   const profileInitials = profileName.split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("").toLocaleUpperCase("uk");
-  const isReportApproved = selectedTask?.status === "Ready";
+  const isReportApproved = ["Ready", "Completed"].includes(selectedTask?.status);
   const taskIsOpen = Boolean(selectedTask);
+  const workerNotes = stripWorkPrices(selectedTask?.notes);
+  const managerNotes = stripWorkPrices(selectedTask?.admin_note);
   const hasBuilderInstructions = Boolean(selectedTask?.builder_instructions?.trim() || selectedTask?.builder_instruction_image_url);
   const teamForTask = selectedTask ? teams.get(workDay + "/" + selectedTask.id) : null;
   const addressJobs = selectedTask?.address_id == null ? [] : myTasks.filter(task =>
     task.address_id === selectedTask.address_id && workerTaskOnDay(task, workDay));
-  const visibleNotifications = visibleWorkerNotifications(notifications, myTasks);
+  const visibleNotifications = visibleWorkerNotifications(notifications, myTasks, targetAuthId);
   const unreadNotifications = visibleNotifications.filter(notification => !notification.is_read);
 
   useEffect(() => {
@@ -144,7 +151,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
 
   // --- ЗБЕРЕЖЕННЯ ЧЕРНЕТОК (LOCALSTORAGE) ---
   useEffect(() => {
-    if (selectedTask && !isReportApproved && targetAuthId) {
+    if (selectedTask && !isReportApproved && !isAdminView && targetAuthId) {
       const draftKey = `draft_${targetAuthId}_${selectedTask.id}`;
       if (formData.photosBefore.length > 0 || formData.photosAfter.length > 0) {
         localStorage.setItem(
@@ -161,6 +168,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     formData.photosAfter,
     selectedTask,
     isReportApproved,
+    isAdminView,
     targetAuthId,
   ]);
 
@@ -252,14 +260,14 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     if (profileData) setProfile(profileData);
   }, [targetAuthId, role]);
 
-  const fetchMyTasks = useCallback(async () => {
+  const fetchMyTasks = useCallback(async ({ background = false } = {}) => {
     const request = ++taskRequest.current;
     if (!targetPersonId) {
       setMyTasks([]);
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!background) setLoading(true);
     try {
       const taskFields = custom => `id, person_id, notes, admin_note, date, status, ${custom}work_type_templates(name), ` +
         `addresses!inner(id, address, date, is_deleted, service_time, ${builderFields})`;
@@ -276,7 +284,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
       if (crewEnabled) {
         try {
           assignments = await readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom => supabase.from("work_assignments")
-            .select(`id, start_date, end_date, work_types!inner(id, status, notes, admin_note, ${custom}work_type_templates(name), addresses!inner(id, address, is_deleted, status, ${builderFields}))`)
+            .select(`id, start_date, end_date, work_types!inner(id, status, notes, admin_note, ${custom}work_type_templates(name), addresses!inner(id, address, date, is_deleted, status, service_time, ${builderFields}))`)
             .eq("person_id", targetPersonId).eq("status", "active")
             .eq("work_types.addresses.is_deleted", false).order("id").range(from, to)));
         } catch {
@@ -300,11 +308,10 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
             address_id: task.addresses?.id,
             address: task.addresses?.address,
             date: taskDate,
-            service_time: task.addresses?.service_time,
             task_name: workDisplayName(task, "Невідома робота"),
             notes: task.notes,
             admin_note: task.admin_note,
-            ...workerBuilderDetails(task.addresses),
+            ...workerAddressDetails(task.addresses),
             status: task.status || "Assigned",
             latestReport: latestReport,
           };
@@ -315,7 +322,11 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
           return new Date(a.date) - new Date(b.date);
         });
 
-      if (request === taskRequest.current) setMyTasks(mergeWorkerSchedule(formattedTasks, assignments));
+      if (request === taskRequest.current) {
+        setMyTasks(mergeWorkerSchedule(formattedTasks, assignments).map(task => ({
+          ...task, task_name: stripWorkPrices(task.task_name) || "Робота",
+        })));
+      }
     } catch (error) {
       if (request === taskRequest.current) {
         console.error("Помилка завантаження завдань:", error.message);
@@ -385,11 +396,17 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   useEffect(() => {
     if (!isTargetResolved || !targetAuthId) return;
     const refreshOnReturn = () => {
-      if (document.visibilityState === "visible") setNotificationRefresh(value => value + 1);
+      if (document.visibilityState !== "visible") return;
+      setNotificationRefresh(value => value + 1);
+      fetchMyTasks({ background: true });
     };
     document.addEventListener("visibilitychange", refreshOnReturn);
-    return () => document.removeEventListener("visibilitychange", refreshOnReturn);
-  }, [isTargetResolved, targetAuthId]);
+    window.addEventListener("online", refreshOnReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", refreshOnReturn);
+      window.removeEventListener("online", refreshOnReturn);
+    };
+  }, [fetchMyTasks, isTargetResolved, targetAuthId]);
 
   const markNotificationsAsRead = async (ids) => {
     if (!targetAuthId || isAdminView || !ids.length || notificationWrite.current) return;
@@ -419,7 +436,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
 
   const openNotificationWork = (notification, task) => {
     const today = assignmentWindow().today;
-    const assignedDay = workerNotificationDay(task, today);
+    const assignedDay = workerNotificationDay(task, today, notification);
     setActiveTab("work");
     if (assignedDay) setCalendarDate(dateFromKey(assignedDay));
     loadTaskData(task, assignedDay || selectedDay, notification.id);
@@ -429,7 +446,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     if (notificationId && !isAdminView) markNotificationsAsRead([notificationId]);
 
     const draftKey = `draft_${targetAuthId}_${task.id}`;
-    const draft = localStorage.getItem(draftKey);
+    const draft = isAdminView ? null : localStorage.getItem(draftKey);
 
     let photosB = task.latestReport?.photos_before || [];
     let photosA = task.latestReport?.photos_after || [];
@@ -482,7 +499,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
 
   const handleWorkSubmit = async (e) => {
     e.preventDefault();
-    if (!selectedTask || isReportApproved || selectedTask.scheduleOnly) return;
+    if (!currentTask || !assignedWorkDay || isAdminView || isReportApproved || selectedTask.scheduleOnly) return;
     if (!targetAuthId) {
       toast.error("Помилка: не знайдено ID працівника.");
       return;
@@ -589,8 +606,8 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     }
   };
 
-  const localToday = assignmentWindow().today;
-  const assignedWorkDay = taskIsOpen && Boolean(targetAuthId) && workerTaskOnDay(selectedTask, workDay);
+  const assignedWorkDay = Boolean(currentTask && targetAuthId && workerTaskOnDay(currentTask, workDay));
+  const serviceTime = selectedTask ? workerServiceTimeOnDay(selectedTask, workDay) : null;
   const showDailyReport = assignedWorkDay && (dailyReportsEnabled || dailyReportPreview);
   const workSessionKey = [targetAuthId, selectedTask?.id, workDay].join("/");
 
@@ -737,8 +754,8 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                       <span>
                         <FaCalendarAlt aria-hidden="true" />
                         <time dateTime={workDay}>{formatWorkerDate(workDay)}</time>
-                        {selectedTask.date === workDay && selectedTask.service_time && (
-                          <time dateTime={selectedTask.service_time}>{selectedTask.service_time.slice(0, 5)}</time>
+                        {serviceTime && (
+                          <time dateTime={serviceTime}>{serviceTime.slice(0, 5)}</time>
                         )}
                       </span>
                       {selectedTask.builder_name && <span>
@@ -754,6 +771,9 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                     )}
                   </div>
 
+                  {!loading && !assignedWorkDay && targetAuthId && (
+                    <p role="status" className={styles.workNotes}>Це завдання більше не призначене на вибраний день. Поверніться до календаря, щоб перевірити розклад.</p>
+                  )}
                   {assignedWorkDay && <WorkerWorkTime
                     key={workSessionKey}
                     workId={selectedTask.id}
@@ -777,14 +797,15 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                     </nav>
                   )}
 
-                  {(selectedTask.notes?.trim() || selectedTask.admin_note?.trim() || (isAdminView && user?.id)) && (
+                  {assignedWorkDay && <WorkerVisitBrief key={workSessionKey} workId={selectedTask.id} day={workDay} />}
+                  {(workerNotes || managerNotes || (isAdminView && user?.id)) && (
                     <section className={styles.instructionBlock + " " + styles.workInstruction}>
                       <div className={styles.instructionHeader}>
                         <FaWrench className={styles.instructionIcon} aria-hidden="true" />
                         <h3>Робота та інструкції</h3>
                       </div>
-                      {selectedTask.notes?.trim() && <div className={styles.workNotes}>{selectedTask.notes}</div>}
-                      <WorkerTaskNotes note={selectedTask.admin_note} />
+                      {workerNotes && <div className={styles.workNotes}>{workerNotes}</div>}
+                      <WorkerTaskNotes note={managerNotes} />
                       {isAdminView && user?.id && (
                         <WorkerTaskNoteEditor key={selectedTask.id} workId={selectedTask.id}
                           draftKey={["flooring-boss:work-note-draft", user.id, adminViewPersonId, selectedTask.id].join(":")}
@@ -857,7 +878,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                         {selectedTask.latestReport?.notes}
                       </div>
                     </div>
-                  ) : (
+                  ) : !isAdminView && assignedWorkDay ? (
                     <details className={styles.legacyReport} open={!dailyReportsEnabled && !dailyReportPreview}>
                       <summary>Статус роботи й фото до та після</summary>
                     <form
@@ -929,6 +950,11 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                           : "Відправити звіт"}
                       </button>
                     </form>
+                    </details>
+                  ) : selectedTask.latestReport && (
+                    <details className={styles.legacyReport}>
+                      <summary>Попередній звіт</summary>
+                      <div className={styles.workNotes}>{selectedTask.latestReport.notes}</div>
                     </details>
                   ))}
                 </div>

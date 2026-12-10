@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { FaArrowRight, FaBell, FaCheck, FaCheckDouble, FaSyncAlt } from "react-icons/fa";
 import { assignmentWindow } from "../utils/activeAssignments";
-import { workerNotificationTask } from "../utils/workerNotifications";
+import { workerNotificationIsWork, workerNotificationTask } from "../utils/workerNotifications";
 import { formatWorkerDate } from "../utils/workerDate";
 import styles from "../Pages/WorkerPortal.module.css";
 
@@ -17,13 +17,14 @@ export default function WorkerNotifications({ notifications, tasks, unreadCount,
   for (const notification of ordered) {
     if (unreadOnly && notification.is_read) continue;
     const task = workerNotificationTask(notification, tasks);
-    if (category !== "all" && (category === "work") !== Boolean(task)) continue;
+    const isWorkNotice = Boolean(task) || workerNotificationIsWork(notification);
+    if (category !== "all" && (category === "work") !== isWorkNotice) continue;
     const date = new Date(notification.created_at);
     const valid = notification.created_at && !Number.isNaN(date.getTime());
     const day = valid ? assignmentWindow(date).today : "";
     const key = [notification.is_read ? "read" : "unread", day].join("/");
     if (!groups.has(key)) groups.set(key, { day, date: valid ? date : null, items: [] });
-    groups.get(key).items.push({ notification, task });
+    groups.get(key).items.push({ notification, task, isWorkNotice });
   }
 
   return (
@@ -63,7 +64,7 @@ export default function WorkerNotifications({ notifications, tasks, unreadCount,
           <section className={styles.notifGroup} key={key}>
             <h2>{key.startsWith("unread/") && "Непрочитані · "}{day === today ? "Сьогодні" : date ? formatWorkerDate(date) : "Без дати"}</h2>
             <ul className={styles.notifList}>
-              {items.map(({ notification, task }) => (
+              {items.map(({ notification, task, isWorkNotice }) => (
                   <li key={notification.id} className={styles.notifCard} data-unread={!notification.is_read}>
                     <div className={styles.notifTitleRow}>
                       <h3>{notification.title || "Сповіщення"}</h3>
@@ -71,6 +72,7 @@ export default function WorkerNotifications({ notifications, tasks, unreadCount,
                     </div>
                     {notification.message && <p className={styles.notifMessage}>{notification.message}</p>}
                     {task && <p className={styles.notifContext}><strong>{task.task_name}</strong> · {task.address}</p>}
+                    {isWorkNotice && !task && <p className={styles.notifContext}>Завдання недоступне або його не вдалося однозначно визначити. Перевірте календар.</p>}
                     <div className={styles.notifFooter}>
                       {date && <time dateTime={notification.created_at}>{timeLabel.format(new Date(notification.created_at))}</time>}
                       <div className={styles.notifActions}>

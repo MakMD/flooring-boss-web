@@ -9,14 +9,8 @@ import {
   FaCheck,
 } from "react-icons/fa";
 import styles from "./WorkerProfileModal.module.css";
-
-const isImage = (url) => {
-  return url && url.match(/\.(jpeg|jpg|gif|png|webp|bmp)$/i) != null;
-};
-
-const isPdf = (url) => {
-  return url && url.match(/\.(pdf)$/i) != null;
-};
+import { fileName, isImageFile, workerDocumentSource } from "../../utils/filePresentation.js";
+import { StorageImage, StorageLink } from "../StorageMedia";
 
 const WorkerProfileModal = ({ personId, personName, onClose }) => {
   const [loading, setLoading] = useState(true);
@@ -63,7 +57,7 @@ const WorkerProfileModal = ({ personId, personName, onClose }) => {
         .from("worker_documents")
         .select("*")
         .eq("worker_id", personData.user_id);
-      setDocuments(docs || []);
+      setDocuments((docs || []).filter(workerDocumentSource));
     }
     setLoading(false);
   }, [personId]);
@@ -107,7 +101,7 @@ const WorkerProfileModal = ({ personId, personName, onClose }) => {
   };
 
   const handleDocumentClick = useCallback((e, url) => {
-    if (isImage(url)) {
+    if (isImageFile(url)) {
       e.preventDefault();
       setSelectedImage(url);
     }
@@ -210,32 +204,27 @@ const WorkerProfileModal = ({ personId, personName, onClose }) => {
                   <h3 className={styles.sectionTitle}>Uploaded Documents</h3>
                   {documents.length > 0 ? (
                     <div className={styles.documentsGrid}>
-                      {documents.map((doc, idx) => (
-                        <a
-                          key={doc.id}
-                          href={doc.file_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={styles.docCard}
-                          onClick={(e) => handleDocumentClick(e, doc.file_url)}
-                        >
-                          <div className={styles.docPreview}>
-                            {isImage(doc.file_url) ? (
-                              <img src={doc.file_url} alt="Document preview" />
-                            ) : isPdf(doc.file_url) ? (
-                              <FaFilePdf
-                                className={styles.docIcon}
-                                style={{ color: "#d32f2f" }}
-                              />
-                            ) : (
-                              <FaFileAlt className={styles.docIcon} />
-                            )}
-                          </div>
-                          <div className={styles.docInfo}>
-                            Document #{idx + 1}
-                          </div>
-                        </a>
-                      ))}
+                      {documents.map((doc, idx) => {
+                        const source = workerDocumentSource(doc);
+                        return (
+                          <StorageLink key={doc.id ?? source} bucket="worker-documents" href={source}
+                            target="_blank" rel="noopener noreferrer" className={styles.docCard}
+                            onClick={(event) => handleDocumentClick(event, source)}>
+                            {url => <>
+                              <div className={styles.docPreview}>
+                                {isImageFile(source) ? (
+                                  <img src={url} alt="Document preview" />
+                                ) : /\.pdf$/i.test(fileName(source)) ? (
+                                  <FaFilePdf className={styles.docIcon} />
+                                ) : (
+                                  <FaFileAlt className={styles.docIcon} />
+                                )}
+                              </div>
+                              <div className={styles.docInfo}>{doc.title?.trim() || "Document #" + (idx + 1)}</div>
+                            </>}
+                          </StorageLink>
+                        );
+                      })}
                     </div>
                   ) : (
                     <p className={styles.emptyText}>
@@ -260,7 +249,8 @@ const WorkerProfileModal = ({ personId, personName, onClose }) => {
           >
             <FaTimes />
           </button>
-          <img
+          <StorageImage
+            bucket="worker-documents"
             src={selectedImage}
             alt="Expanded document view"
             className={styles.lightboxImage}

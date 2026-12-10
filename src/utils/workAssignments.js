@@ -50,9 +50,11 @@ export function assignmentPanelRows(legacy, periods, start, end, allowOrderFallb
 }
 
 
-export function workerBuilderDetails(address) {
+export function workerAddressDetails(address) {
   const builder = address?.builders;
   return {
+    service_day: address?.date,
+    service_time: address?.service_time,
     builder_id: builder?.id,
     builder_name: builder?.name,
     builder_instructions: builder?.instructions,
@@ -78,7 +80,7 @@ export function mergeWorkerSchedule(tasks, assignments) {
       date: assignment.start_date,
       address_id: work.addresses?.id,
       address: work.addresses?.address,
-      ...workerBuilderDetails(work.addresses),
+      ...workerAddressDetails(work.addresses),
       task_name: workDisplayName(work, "Невідома робота"),
       notes: work.notes,
       admin_note: work.admin_note,
@@ -87,6 +89,10 @@ export function mergeWorkerSchedule(tasks, assignments) {
     });
   }
   return [...byWork.values()];
+}
+
+export function workerServiceTimeOnDay(task, day) {
+  return (task.service_day || task.date) === day ? task.service_time : null;
 }
 
 export function workerTaskOnDay(task, day) {

@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { scanTranslation } from "../src/utils/scanTranslation.js";
+import { scanTranslation, suggestedGeneralInstructions } from "../src/utils/scanTranslation.js";
 import { translationProblems } from "../supabase/functions/scan-work-order/index.ts";
+import { stripWorkPrices } from "../src/utils/workerInstructions.js";
 
 test("the form takes the structured Ukrainian translation ahead of the English summary", () => {
   const result = scanTranslation({ ai_translation: "Repair stair nosing #13", instructions: [
-    { original: "Repair stair nosing #13", ukrainian: "Відремонтувати сходовий профіль №13." },
+    { scope: "general", original: "Repair stair nosing #13", ukrainian: "Відремонтувати сходовий профіль №13." },
   ] });
   assert.match(result.text, /Відремонтувати сходовий профіль/);
   assert.doesNotMatch(result.text, /Repair/);
@@ -14,11 +15,30 @@ test("the form takes the structured Ukrainian translation ahead of the English s
 
 test("English-only results are labeled as originals and request review", () => {
   const original = "Replace Laundry Room Header";
-  const result = scanTranslation({ instructions: [{ original, ukrainian: original }] });
+  const result = scanTranslation({ instructions: [{ scope: "general", original, ukrainian: original }] });
   assert.equal(result.needsReview, true);
   assert.match(result.text, /Потрібен переклад.*Оригінал/);
   assert.equal(scanTranslation({ ai_translation: "• ЗАГАЛЬНА ІНСТРУКЦІЯ: " + original }).needsReview, true);
   assert.equal(scanTranslation({}).needsReview, false);
+});
+
+test("a manager's draft suggestion keeps explicit general text and ignores untranslated or work notes", () => {
+  const notes = [
+    "• ЗАГАЛЬНА ІНСТРУКЦІЯ: Захистити дубові плінтуси.",
+    "• ЗАГАЛЬНА ІНСТРУКЦІЯ: [Потрібен переклад] Оригінал: Use side door",
+    "• LVP Stairs: Спочатку змонтувати проступи.",
+  ].join("\n");
+  assert.equal(suggestedGeneralInstructions(notes), "Захистити дубові плінтуси.");
+});
+
+test("worker instructions hide currency, price labels and ranges while preserving measurements and times", () => {
+  assert.equal(stripWorkPrices("Total: 1,030.97 CAD\nДоставка 5 коробок ($60–80).\nМонтаж профілю 4′, площа 859.14 SF. Код BLD-123. Зайти після 10:30."),
+    "Доставка 5 коробок.\nМонтаж профілю 4′, площа 859.14 SF. Код BLD-123. Зайти після 10:30.");
+  assert.equal(stripWorkPrices("Unit rate: CAD 1.20/SF"), "");
+  assert.equal(stripWorkPrices("Монтаж LVP. Ставка $1.20; сума $1,030.97."), "Монтаж LVP.");
+  assert.equal(stripWorkPrices("Total: 859.14 SF. Доставка 5 коробок. Ціна 90.00."), "Total: 859.14 SF. Доставка 5 коробок.");
+  assert.equal(stripWorkPrices("Price: 1 030,97. Плінтус 2,5 м."), "Плінтус 2,5 м.");
+  assert.equal(suggestedGeneralInstructions("• ЗАГАЛЬНА ІНСТРУКЦІЯ: Монтувати 100 SF. Сума $200."), "Монтувати 100 SF.");
 });
 
 test("the server flags English copies and literal construction terms", () => {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildResult, prepareImages } from "../supabase/functions/scan-work-order/index.ts";
+import { buildResult, prepareImages, selectVerificationPage } from "../supabase/functions/scan-work-order/index.ts";
 import { prepareScanFiles, scanOriginalExtension } from "../src/utils/scanFiles.js";
 
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2QAAAAASUVORK5CYII=";
@@ -90,4 +90,19 @@ test("unlinked PDFs, different order numbers and conflicting addresses still fai
   assert.throws(() => buildResult([{ ...anchor, page: { ...anchor.page, order_number: "" } }, { image: 2, pdfGroup: 0, page: otherPage }]), { code: "UNCONFIRMED_PAGE_IDENTITY" });
   assert.throws(() => buildResult([anchor, { image: 2, pdfGroup: 0, page: { ...otherPage, order_number: "WO-456" } }]), { code: "MULTIPLE_ORDERS" });
   assert.throws(() => buildResult([anchor, { image: 2, pdfGroup: 0, page: { ...otherPage, address: "999 Other Street" } }]), { code: "HEADER_CONFLICT" });
+});
+
+
+test("the optional second read targets the actual affected page and prioritizes row and total evidence", () => {
+  const first = { image: 1, page: orderPage() };
+  const tenth = { image: 10, page: orderPage({ labor_total_scope: "order", labor_total_raw: "180.00" }) };
+  const issue = (path, code = "OCR_UNCERTAINTY") => ({ path, code, severity: "review" });
+
+  assert.equal(selectVerificationPage([first, tenth], [issue("images.10")]), tenth);
+  assert.equal(selectVerificationPage([first, tenth], [
+    issue("images.1", "ORDER_NUMBER_NOT_PRINTED_ON_PAGE"),
+    issue("work_types.i10-r4.amount", "MISSING_NUMERIC_EVIDENCE"),
+  ]), tenth);
+  assert.equal(selectVerificationPage([first, tenth], [issue("total_amount", "LABOR_TOTAL_MISMATCH")]), tenth);
+  assert.equal(selectVerificationPage([first, tenth], [issue("builder_name")]), first);
 });

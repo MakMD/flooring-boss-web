@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FaCamera, FaCheckCircle } from "react-icons/fa";
 import toast from "react-hot-toast";
@@ -21,6 +21,10 @@ import {
   workerReportPhotoCommentLimit,
 } from "../utils/workerDailyReport";
 import { formatWorkerDate } from "../utils/workerDate";
+import {
+  captureWorkerReportDraft, discardWorkerReportDraft, readWorkerReportDraft,
+  restoreWorkerReportDraft, saveWorkerReportDraft, workerReportDraftKey,
+} from "../utils/workerReportDraft.js";
 import styles from "./WorkerDailyReport.module.css";
 
 const enabled = import.meta.env.VITE_ENABLE_WORKER_DAILY_REPORTS === "true";
@@ -132,6 +136,11 @@ function ReportDetails({ report, admin = false }) {
   );
 }
 
+function readDailyReport(workId, workerId, day) {
+  return readWorkerDailyReports(columns => supabase.from("worker_daily_updates").select(columns)
+    .eq("work_type_id", workId).eq("worker_id", workerId).eq("report_day", day).maybeSingle());
+}
+
 export default function WorkerDailyReport({ workId, day, workerId, editable, actionsTarget, preview = false }) {
   const formId = useId();
   const [form, setForm] = useState(blank);
@@ -140,36 +149,68 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, act
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [conflict, setConflict] = useState(false);
+  const [conflict, setConflict] = useState(null);
+  const [dirty, setDirty] = useState(false);
+  const [draftStatus, setDraftStatus] = useState("");
+  const [missingPhotos, setMissingPhotos] = useState(0);
   const [reload, setReload] = useState(0);
   const savePending = useRef(false);
   const uploaded = useRef(new Set());
+  const base = useRef(blank);
+  const localOwner = useRef(null);
+  const draftOwner = useRef(null);
   const [supportsComments, setSupportsComments] = useState(true);
+
+  const draftKey = workerReportDraftKey(workerId, workId, day);
+  const persistDraft = useCallback((draft) => {
+    localOwner.current ??= crypto.randomUUID();
+    const stored = saveWorkerReportDraft(draftKey, draft, localOwner.current);
+    if (stored) draftOwner.current = localOwner.current;
+    setDraftStatus(stored ? "stored" : "unavailable");
+  }, [draftKey]);
 
   useEffect(() => {
     if (preview) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
-    readWorkerDailyReports(columns => supabase.from("worker_daily_updates").select(columns)
-      .eq("work_type_id", workId).eq("worker_id", workerId).eq("report_day", day)
-      .maybeSingle()).then(({ data, error: loadError, supportsComments }) => {
-        if (cancelled) return;
-        setError(loadError);
-        if (!loadError) {
-          setSupportsComments(supportsComments);
-          setForm(data ? { ...blank, ...data } : blank);
-          setConflict(false);
-        }
-        setLoading(false);
-      });
+    readDailyReport(workId, workerId, day).then(({ data, error: loadError, supportsComments }) => {
+      if (cancelled) return;
+      setError(loadError);
+      if (!loadError) {
+        const latest = { ...blank, ...data };
+        const draft = editable ? readWorkerReportDraft(draftKey) : null;
+        base.current = latest;
+        draftOwner.current = draft?.owner;
+        setSupportsComments(supportsComments);
+        setForm(draft ? restoreWorkerReportDraft(latest, draft) : latest);
+        setDirty(false);
+        setMissingPhotos(draft?.pendingPhotos ?? 0);
+        setDraftStatus(draft ? "restored" : "");
+        setConflict(draft && draft.revision !== latest.revision ? { draft, latest } : null);
+      }
+      setLoading(false);
+    });
     return () => { cancelled = true; };
-  }, [workId, day, workerId, reload, preview]);
+  }, [workId, day, workerId, reload, preview, editable, draftKey]);
 
-  const change = (name, value) => setForm(previous => ({ ...previous, [name]: value }));
+  useEffect(() => {
+    if (!editable || preview || !dirty || loading || conflict) return;
+    persistDraft(captureWorkerReportDraft(base.current, form, files, uploaded.current, missingPhotos));
+  }, [editable, preview, dirty, loading, conflict, form, files, missingPhotos, persistDraft]);
+
+  const markEdited = () => {
+    setSaved(false);
+    setDirty(true);
+  };
+  const change = (name, value) => {
+    markEdited();
+    setForm(previous => ({ ...previous, [name]: value }));
+  };
   const addFiles = (event, kind) => {
     const selected = Array.from(event.target.files || []);
     event.target.value = "";
+    if (!selected.length) return;
     const available = workerReportPhotoLimit - files.length - form.material_photo_paths.length;
     if (selected.length > available || selected.some(file =>
       !Object.hasOwn(workerReportImageTypes, file.type) || !file.size || file.size > workerReportPhotoBytes,
@@ -177,6 +218,8 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, act
       toast.error("До 8 фото у форматі JPG, PNG, WebP або AVIF, до 8 МБ кожне.");
       return;
     }
+    markEdited();
+    setMissingPhotos(count => Math.max(0, count - selected.length));
     setFiles(previous => [...previous, ...selected.map(file => ({
       file,
       path: workerReportPhotoPath(workerId, workId, day, workerReportImageTypes[file.type], kind),
@@ -189,11 +232,12 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, act
     comments: form.photo_comments,
     supportsComments,
     onAdd: event => addFiles(event, kind),
-    onComment: (path, comment) => setForm(previous => ({
-      ...previous, photo_comments: { ...previous.photo_comments, [path]: comment },
-    })),
+    onComment: (path, comment) => {
+      markEdited();
+      setForm(previous => ({ ...previous, photo_comments: { ...previous.photo_comments, [path]: comment } }));
+    },
     onRemove: path => {
-      setSaved(false);
+      markEdited();
       setFiles(previous => previous.filter(item => item.path !== path));
       setForm(previous => {
         const comments = { ...previous.photo_comments };
@@ -204,9 +248,29 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, act
     },
   });
 
+  const refreshConflict = async (draft) => {
+    const { data, error: loadError } = await readDailyReport(workId, workerId, day);
+    setConflict({ draft, latest: loadError ? null : { ...blank, ...data } });
+  };
+
+  const resolveConflict = (keepDraft) => {
+    const { latest, draft } = conflict;
+    if (!latest) return;
+    base.current = latest;
+    setForm(keepDraft ? restoreWorkerReportDraft(latest, draft) : latest);
+    setFiles(keepDraft ? previous => previous.filter(({ path }) => !uploaded.current.has(path)) : []);
+    setDirty(keepDraft);
+    if (!keepDraft) {
+      discardWorkerReportDraft(draftKey, draftOwner.current);
+      setDraftStatus("");
+      setMissingPhotos(0);
+    }
+    setConflict(null);
+  };
+
   const save = async (event) => {
     event.preventDefault();
-    if (preview || !editable || savePending.current || loading || error || conflict) return;
+    if (preview || !editable || savePending.current || loading || error || conflict || missingPhotos) return;
     savePending.current = true;
     setSaving(true);
     setSaved(false);
@@ -224,6 +288,7 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, act
           if (!data?.signedUrl) throw new Error("Не вдалося завантажити фото. Спробуйте ще раз.");
         }
         uploaded.current.add(path);
+        persistDraft(captureWorkerReportDraft(base.current, form, files, uploaded.current, missingPhotos));
       }
       const { data, error: saveError } = await supabase.rpc(supportsComments ? "save_worker_daily_update_v3" : "save_worker_daily_update_v2", {
         target_work: workId,
@@ -232,14 +297,21 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, act
         report_data: payload,
       });
       if (saveError?.code === "PT409" || saveError?.code === "40001") {
-        setConflict(true);
-        throw new Error("Звіт уже змінився. Скопіюйте свої правки й оновіть звіт.");
+        const draft = captureWorkerReportDraft(base.current, form, files, uploaded.current, missingPhotos);
+        persistDraft(draft);
+        await refreshConflict(draft);
+        return;
       }
       if (saveError || !data) {
         throw new Error("Не вдалося зберегти звіт. Перевірте призначення або спробуйте ще раз.");
       }
-      setForm({ ...blank, ...data });
+      const latest = { ...blank, ...data };
+      base.current = latest;
+      setForm(latest);
       setFiles([]);
+      setDirty(false);
+      discardWorkerReportDraft(draftKey, draftOwner.current);
+      setDraftStatus("");
       uploaded.current.clear();
       setSaved(true);
     } catch (saveError) {
@@ -255,7 +327,7 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, act
       <div role="status" className={styles.saveConfirmation}>
         {saved && <span><FaCheckCircle aria-hidden="true" /> Щоденний звіт збережено.</span>}
       </div>
-      <button type="submit" form={formId} className={styles.save} disabled={saving || conflict || preview}
+      <button type="submit" form={formId} className={styles.save} disabled={saving || Boolean(conflict) || Boolean(missingPhotos) || preview}
         aria-busy={saving}>
         <FaCheckCircle aria-hidden="true" />{saving ? "Збереження…" : "Зберегти звіт"}
       </button>
@@ -266,12 +338,7 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, act
     <section className={styles.editorPanel}>
       <header className={styles.header}>
         <div><h3>Щоденний звіт</h3><time dateTime={day}>{formatWorkerDate(day)}</time></div>
-      {conflict && <button type="button" onClick={() => {
-          setFiles([]);
-          setReload(value => value + 1);
-        }}>
-          Завантажити збережений звіт
-        </button>}
+
       </header>
       {preview && <p className={styles.availability}>
         Перегляд форми. Збереження щоденних звітів у цьому середовищі ще не ввімкнено.
@@ -285,7 +352,18 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, act
         </p>
       ) : editable || preview ? (
         <form id={formId} className={styles.form} onSubmit={save}>
-          <fieldset disabled={saving || preview} className={styles.fields} onChange={() => setSaved(false)}>
+          {draftStatus && <p className={styles.availability} role="status">
+            {draftStatus === "restored" ? "Чернетку з цього пристрою відновлено." : draftStatus === "stored"
+              ? "Чернетка збережена на цьому пристрої." : "Пристрій не дозволив зберегти чернетку. Залиште звіт відкритим до збереження."}
+          </p>}
+          {missingPhotos > 0 && <div className={`${styles.availability} ${styles.draftReview}`}>
+            <p>Додайте знову фото, які ще не встигли завантажитися. Кількість · {missingPhotos}.</p>
+            <button type="button" disabled={Boolean(conflict)} onClick={() => {
+              markEdited();
+              setMissingPhotos(0);
+            }}>Продовжити без цих фото</button>
+          </div>}
+          <fieldset disabled={saving || preview || Boolean(conflict)} className={styles.fields}>
             <label>
               Виконана площа за день (ft²)
               <input inputMode="decimal" value={form.completed_sqft ?? ""}
@@ -312,7 +390,16 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, act
               <ReportPhotos paths={form.photo_paths} />
             </div>}
           </fieldset>
-          {conflict && <p role="alert">Звіт змінили в іншій сесії. Збережіть свої правки перед оновленням.</p>}
+          {conflict && <section className={`${styles.availability} ${styles.draftReview}`} aria-label="Оновлений звіт">
+            <p role="alert">Звіт змінили в іншій сесії. Перегляньте актуальну версію й вирішіть, чи перенести ваші правки.</p>
+            {conflict.latest ? <>
+              <details><summary>Актуальна версія звіту</summary><ReportDetails report={conflict.latest} /></details>
+              <div>
+                <button type="button" onClick={() => resolveConflict(true)}>Перенести мої правки</button>
+                <button type="button" onClick={() => resolveConflict(false)}>Залишити актуальний звіт</button>
+              </div>
+            </> : <button type="button" onClick={() => refreshConflict(conflict.draft)}>Завантажити актуальний звіт</button>}
+          </section>}
           {editable && !preview && actionsTarget ? createPortal(saveControls, actionsTarget) : saveControls}
         </form>
       ) : form.revision > 0 ? <ReportDetails report={form} /> : <p>Звіту за цей день ще немає.</p>}

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate, Navigate } from "react-router-dom";
 import { supabase } from "../supabaseClient";
 import toast from "react-hot-toast";
+import styles from "./LoginPage.module.css";
 import { useAuth } from "../contexts/AuthContext";
 
 const LoginPage = () => {
@@ -54,6 +55,7 @@ const LoginPage = () => {
 
   return (
     <div
+      lang="uk"
       style={{
         display: "flex",
         justifyContent: "center",
@@ -66,7 +68,7 @@ const LoginPage = () => {
         style={{
           width: "100%",
           maxWidth: "400px",
-          padding: "40px",
+          padding: "clamp(20px, 7vw, 40px)",
           backgroundColor: "var(--color-surface)",
           borderRadius: "12px",
           boxShadow: "var(--shadow-md)",
@@ -87,39 +89,51 @@ const LoginPage = () => {
           onSubmit={handleLogin}
           style={{ display: "flex", flexDirection: "column", gap: "20px" }}
         >
-          <input
-            type="text"
-            required
-            placeholder="Телефон або Email"
-            value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "12px",
-              borderRadius: "8px",
-              border: "1px solid var(--color-border)",
-              backgroundColor: "var(--color-background)",
-              color: "var(--color-text-primary)",
-              boxSizing: "border-box",
-            }}
-          />
+          <div className={styles.inputGroup}>
+            <label htmlFor="login-identifier">Телефон або email</label>
+            <input
+              id="login-identifier"
+              name="username"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              type="text"
+              required
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              style={{
+                width: "100%",
+                padding: "12px",
+                borderRadius: "8px",
+                border: "1px solid var(--color-border)",
+                backgroundColor: "var(--color-background)",
+                color: "var(--color-text-primary)",
+                boxSizing: "border-box",
+              }}
+            />
+          </div>
 
-          <input
-            type="password"
-            required
-            placeholder="Пароль"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "12px",
-              borderRadius: "8px",
-              border: "1px solid var(--color-border)",
-              backgroundColor: "var(--color-background)",
-              color: "var(--color-text-primary)",
-              boxSizing: "border-box",
-            }}
-          />
+          <div className={styles.inputGroup}>
+            <label htmlFor="login-password">Пароль</label>
+            <input
+              id="login-password"
+              name="password"
+              autoComplete="current-password"
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              style={{
+                width: "100%",
+                padding: "12px",
+                borderRadius: "8px",
+                border: "1px solid var(--color-border)",
+                backgroundColor: "var(--color-background)",
+                color: "var(--color-text-primary)",
+                boxSizing: "border-box",
+              }}
+            />
+          </div>
 
           <button
             type="submit"
@@ -127,7 +141,7 @@ const LoginPage = () => {
             style={{
               padding: "14px",
               backgroundColor: "var(--color-primary)",
-              color: "white",
+              color: "var(--color-secondary)",
               border: "none",
               borderRadius: "8px",
               fontWeight: "bold",
@@ -149,8 +163,8 @@ const LoginPage = () => {
           <Link
             to="/register"
             style={{
-              color: "var(--color-primary)",
-              textDecoration: "none",
+              color: "var(--color-text-primary)",
+              textDecoration: "underline",
               fontWeight: "bold",
             }}
           >

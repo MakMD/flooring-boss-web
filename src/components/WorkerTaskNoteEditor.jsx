@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { FaInfoCircle, FaPaperclip } from "react-icons/fa";
 import { supabase } from "../supabaseClient";
+import { stripWorkPrices } from "../utils/workerInstructions.js";
 import styles from "../Pages/WorkerPortal.module.css";
 
 export function WorkerTaskNotes({ note }) {
@@ -40,11 +41,16 @@ export default function WorkerTaskNoteEditor({ workId, draftKey, attachedNote, o
   const attach = async (event) => {
     event.preventDefault();
     if (pending.current || !draft.trim()) return;
+    const instruction = stripWorkPrices(draft);
+    if (!instruction) {
+      setMessage("Додайте опис роботи або інструкцію.");
+      return;
+    }
     pending.current = true;
     setSaving(true);
     setMessage("");
     const previous = attachedNote ?? null;
-    const note = previous?.trim() ? previous.trimEnd() + "\n\n" + draft.trim() : draft.trim();
+    const note = previous?.trim() ? previous.trimEnd() + "\n\n" + instruction : instruction;
     try {
       let update = supabase.from("work_types").update({ admin_note: note }).eq("id", workId);
       update = previous === null ? update.is("admin_note", null) : update.eq("admin_note", previous);

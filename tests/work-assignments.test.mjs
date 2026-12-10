@@ -2,7 +2,7 @@ import test from "node:test";
 import { calendarWorkers, calendarProjectsOnDay, calendarSummary } from "../src/utils/calendarView.js";
 import { calendarWorkRows } from "../src/utils/calendarWork.js";
 import assert from "node:assert/strict";
-import { activeWorkAssignmentsOnDay, assignmentPanelRows, mergeWorkerSchedule, workerTaskOnDay } from "../src/utils/workAssignments.js";
+import { activeWorkAssignmentsOnDay, assignmentPanelRows, mergeWorkerSchedule, workerServiceTimeOnDay, workerTaskOnDay } from "../src/utils/workAssignments.js";
 
 const crew = {
   id: 4,
@@ -107,7 +107,7 @@ test("the worker calendar merges the primary range and preserves the report work
 test("an additional worker sees a read-only card even with no legacy jobs", () => {
   const work = {
     ...crew,
-    addresses: { address: "Example", builders: {
+    addresses: { address: "Example", date: "2026-11-17", service_time: "12:15:00", ai_translation: "Keep oak trim", builders: {
       name: "Builder", instructions: "Use side door", instruction_image_url: "https://example.com/plan.png",
     } },
     work_type_templates: { name: "Install" },
@@ -119,6 +119,9 @@ test("an additional worker sees a read-only card even with no legacy jobs", () =
   assert.equal(task.builder_instructions, "Use side door");
   assert.equal(task.builder_instruction_image_url, "https://example.com/plan.png");
   assert.equal(task.task_name, "Install");
+  assert.equal(Object.hasOwn(task, "project_instructions"), false);
+  assert.equal(workerServiceTimeOnDay(task, "2026-11-17"), "12:15:00");
+  assert.equal(workerServiceTimeOnDay(task, "2026-11-18"), null);
   assert.equal(workerTaskOnDay(task, "2026-11-17"), true);
   assert.equal(workerTaskOnDay(task, "2026-11-18"), false);
 });
