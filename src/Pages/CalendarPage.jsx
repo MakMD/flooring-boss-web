@@ -33,6 +33,7 @@ import {
   FaRegCalendar,
   FaSearch,
   FaEye,
+  FaTrash,
   FaBuilding,
   FaWrench,
   FaUser,
@@ -85,6 +86,29 @@ const CalendarPage = () => {
   });
 
   const [openAddress, setOpenAddress] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+  const deletingAddress = useRef(false);
+  const deleteCalendarAddress = async project => {
+    if (deletingAddress.current || !window.confirm(`Видалити «${project.address}» з активних проєктів і календаря? Записи та файли залишаться збереженими.`)) return;
+    deletingAddress.current = true;
+    setDeletingId(project.id);
+    try {
+      const { data, error } = await supabase.from("addresses").update({ is_deleted: true })
+        .eq("id", project.id).eq("is_deleted", false).select("id").single();
+      if (error || !data) throw new Error("Не вдалося видалити адресу. Оновіть календар і спробуйте ще раз.");
+      setAllEvents(events => events.filter(event => event.id !== project.id));
+      setOpenAddress(current => current?.id === project.id ? null : current);
+      setQuickAssignment(current => current?.event.id === project.id ? null : current);
+      toast.success("Адресу прибрано з активних проєктів.");
+      window.dispatchEvent(new Event("assignments:refresh"));
+      refreshCurrentPeriod.current?.();
+    } catch (error) {
+      toast.error(error.message || "Не вдалося видалити адресу.");
+    } finally {
+      deletingAddress.current = false;
+      setDeletingId(null);
+    }
+  };
   const [quickAssignment, setQuickAssignment] = useState(null);
   const inlinePanel = useRef(null);
   const addressTrigger = useRef(null);
@@ -465,10 +489,10 @@ const CalendarPage = () => {
           </div>
           <div id="calendar-day-job-cards" hidden={!dayJobsOpen}>
             <CalendarDay key={dateKey} dateKey={dateKey} events={filteredEvents} today={dateKey === todayKey}
-              showAll openInline={openInlineAddress} activeId={activeAddressId} onQuickAssign={setQuickAssignment} />
+              showAll openInline={openInlineAddress} activeId={activeAddressId} onQuickAssign={setQuickAssignment} onDelete={deleteCalendarAddress} deletingId={deletingId} />
           </div>
         </section> : <div className={`${styles.weekRows} ${styles.fillWeek}`}>{datesToRender.map(key => <CalendarDay key={key} dateKey={key}
-        events={calendarProjectsOnDay(filteredEvents, key)} today={key === todayKey} onQuickAssign={setQuickAssignment} />)}</div>}
+        events={calendarProjectsOnDay(filteredEvents, key)} today={key === todayKey} onQuickAssign={setQuickAssignment} onDelete={deleteCalendarAddress} deletingId={deletingId} />)}</div>}
     {dayView && !loading && !loadError && <CalendarVisitAttention key={dateKey} day={dateKey} projects={periodEvents} />}
     {dayView && !loading && !loadError && <section className={styles.dayAllocation}
       id="calendar-day-allocation" tabIndex={-1} aria-label="Розподіл робіт">
@@ -817,7 +841,7 @@ function CalendarAssignmentDialog({ event, anchor, workIds, onClose, onSaved }) 
   );
 }
 
-function CalendarDay({ dateKey, events, today, showAll, openInline, activeId, onQuickAssign }) {
+function CalendarDay({ dateKey, events, today, showAll, openInline, activeId, onQuickAssign, onDelete, deletingId }) {
   const [preview, setPreview] = useState(null);
   return (
     <CalendarDayRow dateKey={dateKey} items={events} today={today} showAll={showAll} edgeNavigation={!showAll}
@@ -868,7 +892,11 @@ function CalendarDay({ dateKey, events, today, showAll, openInline, activeId, on
                 onClick={click => onQuickAssign({ event, anchor: click.currentTarget, workIds })}>Непризначено</button>
             : <span className={`${styles.unassignedLabel} ${styles.assignmentBadge}`}>Непризначено</span>)}
           <button type="button" className={styles.previewButton} aria-label={event.address ? `Швидкий перегляд: ${event.address}` : "Швидкий перегляд"} title="Швидкий перегляд"
-          onClick={e => setPreview({ event, anchor: e.currentTarget })}><FaEye aria-hidden="true" /></button></article>;
+          onClick={e => setPreview({ event, anchor: e.currentTarget })}><FaEye aria-hidden="true" /></button>
+          {onDelete && <button type="button" className={styles.deleteAddressButton}
+            aria-label={`Видалити адресу: ${event.address}`} title="Видалити адресу" disabled={deletingId != null}
+            onClick={() => onDelete(event)}><FaTrash aria-hidden="true" /></button>}
+        </article>;
       }}
       overlay={preview && <CalendarPreview event={preview.event} anchor={preview.anchor} onClose={() => setPreview(null)}
         onOpenInline={openInline ? (workId) => {

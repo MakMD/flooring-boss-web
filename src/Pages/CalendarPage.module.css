@@ -1094,3 +1094,23 @@
   .mobileStack :is(.scrollControls, .expandDay, .edgeNext) { display: none; }
   .mobileStack .hasMoreCards::after { display: none; }
 }
+
+.deleteAddressButton {
+  position: absolute;
+  right: 6px;
+  top: 42px;
+  width: 32px;
+  min-height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: #ae6262;
+  cursor: pointer;
+}
+.deleteAddressButton:hover { background: #f9eded; }
+.deleteAddressButton:disabled { opacity: .5; cursor: wait; }
+@media (pointer: coarse) {
+  .deleteAddressButton { width: 44px; min-height: 44px; }
+}
