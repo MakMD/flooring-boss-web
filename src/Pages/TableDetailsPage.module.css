@@ -1,4 +1,5 @@
 .invoicePage {
+  overflow-wrap: anywhere;
   max-width: 1100px;
   margin: 2rem auto;
   padding: 20px;
@@ -93,7 +94,7 @@
 }
 
 .tableWrapper {
-  overflow-x: auto;
+  min-width: 0;
 }
 
 .invoiceTable {
@@ -123,6 +124,7 @@
 }
 
 .invoiceTable input {
+  min-width: 0;
   width: 100%;
   padding: 8px;
   border: 1px solid var(--color-primary);
@@ -137,7 +139,13 @@
   border-top: 2px solid var(--color-border);
 }
 
-@media screen and (max-width: 767px) {
+@media screen and (min-width: 1024px) {
+  .invoiceTable td[data-label="Date"] { min-width: 182px; }
+  .invoiceTable tbody td[data-label="Total"] { min-width: 150px; }
+  .invoiceTable td[data-label="Address"] { min-width: 185px; }
+}
+
+@media screen and (max-width: 1023px) {
   .invoicePage {
     padding: 12px 0;
   }
@@ -161,5 +169,32 @@
   .document {
     min-width: 0;
     padding: 12px;
+  }
+
+  .invoiceTable,
+  .invoiceTable tbody,
+  .invoiceTable tfoot,
+  .invoiceTable tr {
+    display: block;
+  }
+  .invoiceTable thead,
+  .invoiceTable tfoot td:empty {
+    display: none;
+  }
+  .invoiceTable td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    text-align: right;
+    padding: 10px 4px;
+  }
+  .invoiceTable td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-weight: 600;
+  }
+  .invoiceTable tr + tr {
+    border-top: 2px solid var(--color-border);
   }
 }

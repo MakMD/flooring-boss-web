@@ -93,7 +93,7 @@
 }
 
 .tableWrapper {
-  overflow-x: auto;
+  min-width: 0;
 }
 
 .invoiceTable {
@@ -104,10 +104,10 @@
 .invoiceTable th,
 .invoiceTable td {
   border-bottom: 1px solid var(--color-border);
-  padding: 14px 20px;
+  padding: 14px 10px;
   text-align: left;
   vertical-align: middle;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .invoiceTable th {
@@ -128,7 +128,7 @@
   border: 1px solid var(--color-border);
   border-radius: 4px;
   box-sizing: border-box;
-  min-width: 120px;
+  min-width: 0;
 }
 
 /* Екранний підсумок */
@@ -160,12 +160,28 @@
   color: #222222;
 }
 
-@media (max-width: 767px) {
+
+.mobileLayout,
+.addInvoiceForm > * {
+  min-width: 0;
+}
+
+.detailCard h3 {
+  overflow-wrap: anywhere;
+}
+
+@media screen and (min-width: 1024px) {
+  .invoiceTable td[data-label="Address"] { min-width: 185px; }
+  .invoiceTable td[data-label="Date"] { min-width: 170px; }
+  .invoiceTable td[data-label="Amount"] { min-width: 140px; }
+  .invoiceTable td[data-label="#"] { width: 44px; }
+  .invoiceTable td[data-label="Actions"] { width: 60px; }
+}
+
+@media screen and (max-width: 1023px) {
   .pageContainer {
     padding: 0;
-    width: 100vw;
-    margin-left: calc(-50vw + 50%);
-    margin-right: calc(-50vw + 50%);
+    width: 100%;
   }
   .mobileLayout {
     border-radius: 0;
@@ -195,7 +211,21 @@
     box-shadow: none;
   }
   .addInvoiceForm {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .invoiceTable,
+  .invoiceTable tbody,
+  .invoiceTable tfoot {
+    display: block;
+  }
+  .invoiceTable tfoot tr {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .invoiceTable tfoot td {
+    padding: 10px 8px;
+    font-size: 1rem;
   }
   .invoiceTable thead {
     display: none;
@@ -213,12 +243,13 @@
     justify-content: space-between;
     align-items: center;
     text-align: right;
-    padding: 8px 20px;
+    padding: 8px 12px;
     border-bottom: none;
     white-space: normal;
   }
   .invoiceTable tbody td::before {
     content: attr(data-label);
+    flex-shrink: 0;
     font-weight: 600;
     font-size: 0.85rem;
     text-align: left;
@@ -230,7 +261,3 @@
     display: none !important;
   }
 }
-
-/* =========================================
-   СТИЛІ ДЛЯ ДРУКУ (МАКСИМАЛЬНО ЧИСТИЙ МАКЕТ)
-   ========================================= */

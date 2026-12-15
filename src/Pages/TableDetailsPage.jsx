@@ -278,7 +278,7 @@ const TableDetailsPage = () => {
             <tbody>
               {invoices.map((invoice) => (
                 <tr key={invoice.id}>
-                  <td>
+                  <td data-label="Date">
                     {isEditing ? (
                       <input
                         type="date"
@@ -290,7 +290,7 @@ const TableDetailsPage = () => {
                       invoice.date
                     )}
                   </td>
-                  <td>
+                  <td data-label="Address">
                     {isEditing ? (
                       <input
                         type="text"
@@ -302,7 +302,7 @@ const TableDetailsPage = () => {
                       invoice.address
                     )}
                   </td>
-                  <td>
+                  <td data-label="Total">
                     {isEditing ? (
                       <input
                         type="number"
@@ -314,10 +314,10 @@ const TableDetailsPage = () => {
                       `$${(invoice.total || 0).toFixed(2)}`
                     )}
                   </td>
-                  <td>${(invoice.GSTCollected || 0).toFixed(2)}</td>
-                  <td>${(invoice.totalWithGst || 0).toFixed(2)}</td>
+                  <td data-label="GST (5%)">${(invoice.GSTCollected || 0).toFixed(2)}</td>
+                  <td data-label="Total+GST">${(invoice.totalWithGst || 0).toFixed(2)}</td>
                   {isEditing && (
-                    <td>
+                    <td data-label="Actions">
                       <button
                         className={commonStyles.buttonIcon}
                         onClick={() => handleDeleteInvoice(invoice.id)}
@@ -334,13 +334,13 @@ const TableDetailsPage = () => {
                 <td colSpan="2" style={{ textAlign: "right" }}>
                   <strong>TOTAL:</strong>
                 </td>
-                <td>
+                <td data-label="Total">
                   <strong>${totals.total.toFixed(2)}</strong>
                 </td>
-                <td>
+                <td data-label="GST (5%)">
                   <strong>${totals.gst.toFixed(2)}</strong>
                 </td>
-                <td>
+                <td data-label="Total+GST">
                   <strong>${totals.totalWithGst.toFixed(2)}</strong>
                 </td>
                 {isEditing && <td></td>}
