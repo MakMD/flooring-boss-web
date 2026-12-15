@@ -1,3 +1,4 @@
+import { recordError } from "../../utils/diagnostics.js";
 // src/components/App/App.jsx
 import { lazy, Suspense } from "react";
 import {
@@ -38,6 +39,7 @@ const InactiveCompaniesPage = lazy(
 );
 const AddressListPage = lazy(() => import("../../Pages/AddressListPage"));
 const AddressDetailsPage = lazy(() => import("../../Pages/AddressDetailsPage"));
+const FeedbackPage = lazy(() => import("../../Pages/FeedbackPage"));
 const AdminPage = lazy(() => import("../../Pages/AdminPage"));
 const CalendarPage = lazy(() => import("../../Pages/CalendarPage"));
 const WorkerPortal = lazy(() => import("../../Pages/WorkerPortal"));
@@ -168,6 +170,14 @@ const router = createBrowserRouter(
           ),
         },
         {
+          path: "admin/report",
+          element: <AdminRoute><FeedbackPage /></AdminRoute>,
+        },
+        {
+          path: "admin/feedback",
+          element: <AdminRoute><FeedbackPage inbox /></AdminRoute>,
+        },
+        {
           path: "admin",
           element: (
             <AdminRoute>
@@ -268,7 +278,7 @@ const App = () => {
             </div>
           }
         >
-          <RouterProvider router={router} future={{ v7_startTransition: true }} />
+          <RouterProvider onError={error => recordError(error, "REACT")} router={router} future={{ v7_startTransition: true }} />
         </Suspense>
       </AuthProvider>
     </ThemeProvider>

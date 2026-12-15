@@ -1,3 +1,5 @@
+import { FiCalendar, FiClipboard, FiUser, FiBell } from "react-icons/fi";
+import WorkerReportHistory from "../components/WorkerReportHistory";
 import { mergeWorkerSchedule, workerAddressDetails, workerServiceTimeOnDay, workerTaskOnDay } from "../utils/workAssignments.js";
 import { calendarDate as dateFromKey, calendarDays } from "../utils/calendarView.js";
 import { readCalendarPages } from "../utils/calendarPagination.js";
@@ -24,8 +26,6 @@ import { assignmentWindow } from "../utils/activeAssignments";
 import { useAlbertaDay } from "../hooks/useAlbertaDay.js";
 import {
   FaClipboardList,
-  FaUser,
-  FaBell,
   FaArrowLeft,
   FaCheckDouble,
   FaCopy,
@@ -294,7 +294,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     if (!background) setLoading(true);
     try {
       const taskFields = custom => `id, person_id, notes, admin_note, date, status, ${custom}work_type_templates(name), ` +
-        `addresses!inner(id, address, date, is_deleted, service_time, ${builderFields})`;
+        `addresses!inner(id, address, date, is_deleted, service_time, planned_sqft, ${builderFields})`;
       const reportFields = ", daily_reports(id, report_date, notes, photos_before, photos_after)";
       const tasks = await readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom => {
         const fields = taskFields(custom);
@@ -308,7 +308,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
       if (crewEnabled) {
         try {
           assignments = await readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom => supabase.from("work_assignments")
-            .select(`id, start_date, end_date, work_types!inner(id, status, notes, admin_note, ${custom}work_type_templates(name), addresses!inner(id, address, date, is_deleted, status, service_time, ${builderFields}))`)
+            .select(`id, start_date, end_date, work_types!inner(id, status, notes, admin_note, ${custom}work_type_templates(name), addresses!inner(id, address, date, is_deleted, status, service_time, planned_sqft, ${builderFields}))`)
             .eq("person_id", targetPersonId).eq("status", "active")
             .eq("work_types.addresses.is_deleted", false).order("id").range(from, to)));
         } catch {
@@ -611,6 +611,8 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     switch (activeTab) {
       case "work":
         return selectedTask ? "Деталі завдання" : "Мої завдання";
+      case "reports":
+        return "Мої звіти";
       case "profile":
         return "Мій профіль";
       case "notifications":
@@ -664,46 +666,21 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
 
   const portalNavigation = (
     <nav className={styles.bottomNav} aria-label="Розділи кабінету">
-      <button
-        type="button"
-        aria-pressed={activeTab === "work"}
-        className={`${styles.navItem} ${
-          activeTab === "work" ? styles.activeNav : ""
-        }`}
-        onClick={() => {
-          setActiveTab("work");
-          setOpenedWork(null);
-        }}
-      >
-        <FaClipboardList size={20} />
-        <span>Робота</span>
-      </button>
-      <button
-        type="button"
-        aria-pressed={activeTab === "profile"}
-        className={`${styles.navItem} ${
-          activeTab === "profile" ? styles.activeNav : ""
-        }`}
-        onClick={() => setActiveTab("profile")}
-      >
-        <FaUser size={20} />
-        <span>Профіль</span>
-      </button>
-      <button
-        type="button"
-        aria-pressed={activeTab === "notifications"}
-        className={`${styles.navItem} ${
-          activeTab === "notifications" ? styles.activeNav : ""
-        }`}
-        onClick={() => setActiveTab("notifications")}
-        style={{ position: "relative" }}
-      >
-        <FaBell size={20} />
-        <span>Сповіщення</span>
-        {unreadNotifications.length > 0 && (
-          <span className={styles.badge}>{unreadNotifications.length}</span>
-        )}
-      </button>
+      {[
+        ["work", "Мої роботи", FiCalendar],
+        ["reports", "Звіти", FiClipboard],
+        ["profile", "Профіль", FiUser],
+      ].map(([key, label, Icon]) => (
+        <button key={key} type="button" aria-pressed={activeTab === key}
+          className={styles.navItem + (activeTab === key ? " " + styles.activeNav : "")}
+          onClick={() => {
+            setActiveTab(key);
+            if (key === "work") setOpenedWork(null);
+          }}>
+          <Icon size={26} aria-hidden="true" />
+          <span>{label}</span>
+        </button>
+      ))}
     </nav>
   );
 
@@ -728,15 +705,20 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
           </>
         )}
 
-        <div className={styles.topHeader}>
+        {(activeTab !== "work" || selectedTask) && <div className={styles.topHeader}>
           <h1 className={styles.pageTitle}>{getPageTitle()}</h1>
-        </div>
+        </div>}
 
         <div className={styles.contentArea}>
           {activeTab === "work" && (
-            <div className={styles.workTab}>
+            <div>
               <div hidden={Boolean(selectedTask)}>
                 <WorkerCalendar date={calendarDate} today={localToday} tasks={myTasks} loading={loading}
+                  notifications={<button type="button" className={styles.inboxBell} aria-label={"Сповіщення, непрочитаних " + unreadNotifications.length}
+                    onClick={() => setActiveTab("notifications")}>
+                    <FiBell aria-hidden="true" />
+                    {unreadNotifications.length > 0 && <span className={styles.badge}>{unreadNotifications.length}</span>}
+                  </button>}
                   viewMode={calendarView} onViewModeChange={setCalendarView} teams={teams}
                   onDateChange={setCalendarDate} onOpenTask={openCalendarTask} />
               </div>
@@ -904,10 +886,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                   ) : !isAdminView && assignedWorkDay ? (
                     <details className={styles.legacyReport} open={!dailyReportsEnabled && !dailyReportPreview}>
                       <summary>Мій фотозвіт до та після</summary>
-                    <form
-                      onSubmit={handleWorkSubmit}
-                      className={styles.reportForm}
-                    >
+                    <form onSubmit={handleWorkSubmit}>
                       <p>Це ваш особистий звіт. Загальний статус роботи змінює адміністратор.</p>
 
                       <div className={styles.formGroup}>
@@ -963,6 +942,8 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
             </div>
           )}
 
+          {activeTab === "reports" && <WorkerReportHistory workerId={targetAuthId} tasks={myTasks}
+            enabled={dailyReportsEnabled} />}
           {activeTab === "profile" && (
             <div className={styles.profileTab}>
               <section className={styles.profileHero} aria-label="Обліковий запис">

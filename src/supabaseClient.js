@@ -11,4 +11,31 @@ if (!supabaseUrl || !supabasePublicKey) {
   );
 }
 
-export const supabase = createClient(supabaseUrl, supabasePublicKey);
+async function monitoredFetch(input, options) {
+  let status = 0;
+  try {
+    const response = await fetch(input, options);
+    status = response.status;
+    return response;
+  } finally {
+    if ((status >= 400 || !status) && !options?.signal?.aborted && typeof window !== "undefined") {
+      try {
+        const path = new URL(input?.url ?? input).pathname;
+        const [, area, , name, rpc] = path.split("/");
+        const operation = name === "rpc" ? rpc : name;
+        if (!["record_diagnostic", "read_diagnostics"].includes(operation)) {
+          const detail = {
+            status, method: options?.method || "GET",
+            area: ["rest","functions","auth","storage"].includes(area) ? area : "other",
+            operation: ["rest","functions"].includes(area) && /^[a-z][a-z_-]{1,60}$/.test(operation) ? operation : "request",
+          };
+          window.dispatchEvent(new CustomEvent("fb-api-error", { detail }));
+        }
+      } catch {
+        // Preserve the original response or network exception.
+      }
+    }
+  }
+}
+
+export const supabase = createClient(supabaseUrl, supabasePublicKey, { global: { fetch: monitoredFetch } });

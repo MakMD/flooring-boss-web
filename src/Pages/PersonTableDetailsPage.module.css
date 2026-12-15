@@ -33,15 +33,6 @@
   gap: 8px;
 }
 
-.pageTitle {
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: #222222;
-  margin: 0;
-  text-align: center;
-  flex-grow: 1;
-}
-
 .detailsGrid {
   padding: 20px 0;
 }
@@ -169,12 +160,6 @@
   color: #222222;
 }
 
-/* Спеціальні класи для керування друком */
-.printTitle,
-.printOnlyTfoot {
-  display: none;
-}
-
 @media (max-width: 767px) {
   .pageContainer {
     padding: 0;
@@ -243,34 +228,6 @@
 
   .emptyCell {
     display: none !important;
-  }
-  .screenOnlyTfoot {
-    display: block;
-    background-color: #f9f9f9;
-    padding: 10px 0;
-  }
-  .screenOnlyTfoot tr {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 10px 20px;
-    border-bottom: 1px solid var(--color-border);
-  }
-  .screenOnlyTfoot tr:last-child {
-    border-bottom: none;
-  }
-  .screenOnlyTfoot td {
-    border: none !important;
-    padding: 0 !important;
-    display: block;
-    background-color: transparent !important;
-  }
-  .screenOnlyTfoot .totalLabel {
-    flex: 1;
-    text-align: left !important;
-  }
-  .screenOnlyTfoot .totalValue {
-    text-align: right !important;
   }
 }
 

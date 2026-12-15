@@ -296,7 +296,7 @@ const BuildersListPage = () => {
                     чи lockbox).
                   </p>
 
-                  <div className={styles.uploadSection}>
+                  <div>
                     {formData.instruction_image_url ? (
                       <div className={styles.imagePreviewContainer}>
                         <button type="button" className={styles.imageButton} aria-label="Збільшити фото інструкції"

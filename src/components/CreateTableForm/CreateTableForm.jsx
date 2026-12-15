@@ -13,7 +13,7 @@ const CreateTableForm = () => {
       });
       setMessage(`Table ${tableName} created successfully`);
       setTableName("");
-    } catch (error) {
+    } catch {
       setMessage("Failed to create table");
     }
   };

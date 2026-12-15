@@ -1,7 +1,8 @@
+import { FiCalendar, FiUsers, FiSliders, FiChevronDown, FiRefreshCw, FiNavigation, FiPrinter } from "react-icons/fi";
 import { mergeCalendarProjects, readCalendarPages } from "../utils/calendarPagination.js";
 import { createPortal, flushSync } from "react-dom";
 // src/Pages/CalendarPage.jsx
-import { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { Fragment, lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { needsMaterialPickup } from "../utils/servicePickup.js";
 import { hasCrew } from "../utils/workAssignments.js";
 import { readWithCustomWorkName } from "../utils/workDetails.js";
@@ -53,7 +54,55 @@ const QuickWorkEditor = lazy(() => import("../components/WorkTypesManager/WorkTy
 const STORAGE_KEY = "calendar_state";
 const EXPIRATION_TIME = 3 * 60 * 1000;
 
+async function readPeriodEvents(startDate, endDate, dayView, cancelled) {
+  const crewEnabled = import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true";
+  const addressQuery = custom => supabase.from("addresses")
+    .select(`*, builders(name), stores(name), work_types(id, date, status, person_id, ${custom}people(name), work_type_templates(name)${
+      crewEnabled ? ", work_assignments(person_id, start_date, end_date, status, people(name))" : ""
+    })`)
+    .eq("is_deleted", false);
+  const datedQuery = custom => addressQuery(custom).gte("date", startDate).lte("date", endDate)
+    .order("date").order("service_time", { nullsFirst: false });
+  let events;
+  if (crewEnabled || dayView) {
+    const [primary, assignments, datedWorks] = await Promise.all([
+      readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom =>
+        datedQuery(custom).order("id").range(from, to))),
+      crewEnabled ? readCalendarPages((from, to) => supabase.from("work_assignments")
+        .select("id, work_types!inner(address_id)").eq("status", "active")
+        .lte("start_date", endDate).gte("end_date", startDate).order("id").range(from, to)) : [],
+      dayView ? readCalendarPages((from, to) => supabase.from("work_types")
+        .select("id, address_id").eq("date", startDate).order("id").range(from, to)) : [],
+    ]);
+    if (cancelled()) return [];
+    const ids = [...datedWorks.map(row => row.address_id), ...assignments.map(row => row.work_types?.address_id)]
+      .map(id => String(id ?? "")).filter(id => /^\d+$/.test(id));
+    events = await mergeCalendarProjects(primary, ids, batch => readCalendarPages((from, to) =>
+      readWithCustomWorkName(supabase, custom => addressQuery(custom).in("id", batch).order("id").range(from, to))));
+    events.sort((a, b) => (a.date || "").localeCompare(b.date || "") ||
+      (a.service_time || "~").localeCompare(b.service_time || "~") ||
+      String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
+  } else {
+    const { data, error } = await readWithCustomWorkName(supabase, datedQuery);
+    if (error) throw error;
+    events = data || [];
+  }
+  return events;
+}
+
 const CalendarPage = () => {
+  const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 767px)").matches);
+  const [peopleOpen, setPeopleOpen] = useState(false);
+  const calendarScroll = useRef(0);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 767px)");
+    const sync = () => {
+      setMobile(media.matches);
+      if (!media.matches) setPeopleOpen(false);
+    };
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
   const [selectedDate, setSelectedDate] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -117,13 +166,15 @@ const CalendarPage = () => {
   const [summaryPreviewOpen, setSummaryPreviewOpen] = useState(false);
   const [summaryCompact, setSummaryCompact] = useState(false);
   const summaryPreviewTrigger = useRef(null);
+  const [printOpen, setPrintOpen] = useState(false);
   const [dayJobsOpen, setDayJobsOpen] = useState(true);
   const dayView = viewMode === "day";
+  const needsPeople = dayView || peopleOpen;
   const [people, setPeople] = useState(null);
   const [peopleError, setPeopleError] = useState(false);
   const [peopleRetry, setPeopleRetry] = useState(0);
   useEffect(() => {
-    if (!dayView) return;
+    if (!needsPeople) return;
     let active = true;
     setPeople(null);
     setPeopleError(false);
@@ -132,7 +183,7 @@ const CalendarPage = () => {
       .then(rows => { if (active) setPeople(rows); })
       .catch(() => { if (active) setPeopleError(true); });
     return () => { active = false; };
-  }, [dayView, peopleRetry]);
+  }, [needsPeople, peopleRetry]);
 
   const [allEvents, setAllEvents] = useState([]); // ЗБЕРІГАЄМО ВСІ ПОДІЇ
   const [loading, setLoading] = useState(true);
@@ -206,38 +257,7 @@ const CalendarPage = () => {
 
     // Завантажуємо ВСІ події, без фільтрації по типу проекту, щоб порахувати бейджі
     try {
-    const crewEnabled = import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true";
-    const addressQuery = custom => supabase.from("addresses")
-      .select(`*, builders(name), stores(name), work_types(id, date, status, person_id, ${custom}people(name), work_type_templates(name)${
-        crewEnabled ? ", work_assignments(person_id, start_date, end_date, status, people(name))" : ""
-      })`)
-      .eq("is_deleted", false);
-    const datedQuery = custom => addressQuery(custom).gte("date", startDate).lte("date", endDate)
-      .order("date").order("service_time", { nullsFirst: false });
-    let events;
-    if (crewEnabled || dayView) {
-      const [primary, assignments, datedWorks] = await Promise.all([
-        readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom =>
-          datedQuery(custom).order("id").range(from, to))),
-        crewEnabled ? readCalendarPages((from, to) => supabase.from("work_assignments")
-          .select("id, work_types!inner(address_id)").eq("status", "active")
-          .lte("start_date", endDate).gte("end_date", startDate).order("id").range(from, to)) : [],
-        dayView ? readCalendarPages((from, to) => supabase.from("work_types")
-          .select("id, address_id").eq("date", startDate).order("id").range(from, to)) : [],
-      ]);
-      if (request !== requestVersion.current) return;
-      const ids = [...datedWorks.map(row => row.address_id), ...assignments.map(row => row.work_types?.address_id)]
-        .map(id => String(id ?? "")).filter(id => /^\d+$/.test(id));
-      events = await mergeCalendarProjects(primary, ids, batch => readCalendarPages((from, to) =>
-        readWithCustomWorkName(supabase, custom => addressQuery(custom).in("id", batch).order("id").range(from, to))));
-      events.sort((a, b) => (a.date || "").localeCompare(b.date || "") ||
-        (a.service_time || "~").localeCompare(b.service_time || "~") ||
-        String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
-    } else {
-      const { data, error } = await readWithCustomWorkName(supabase, datedQuery);
-      if (error) throw error;
-      events = data || [];
-    }
+    const events = await readPeriodEvents(startDate, endDate, dayView, () => request !== requestVersion.current);
     if (request !== requestVersion.current) return;
     setAllEvents(events);
     setLoadError(false);
@@ -366,32 +386,57 @@ const CalendarPage = () => {
   );
 
 
-  const inlineAddress = viewMode === "day" && openAddress?.day === dateKey
-    ? allEvents.find(event => event.id === openAddress.id && (openAddress.fromAllocation || event.project_type === projectTab))
+  const panelDay = openAddress?.day ?? dateKey;
+  const panelEvents = dayView ? filteredEvents : calendarProjectsOnDay(filteredEvents, panelDay);
+  const inlineAddress = openAddress && datesToRender.includes(panelDay)
+    ? allEvents.find(event => event.id === openAddress.id && (openAddress.fromAllocation || event.project_type === projectTab)) ?? openAddress.fallback
     : null;
   const activeAddressId = inlineAddress?.id;
+  const inlineIndex = panelEvents.findIndex(event => event.id === activeAddressId);
+  const underCard = openAddress?.mobile && inlineIndex >= 0;
   useEffect(() => { setOpenAddress(null); }, [dateKey, viewMode, projectTab]);
   useEffect(() => {
     if (activeAddressId == null || !inlinePanel.current) return;
     inlinePanel.current.focus({ preventScroll: true });
-    if (openAddress.fromAllocation) inlinePanel.current.scrollIntoView({ block: "start" });
-  }, [activeAddressId, openAddress]);
-  const openInlineAddress = (id, trigger, workId, fromAllocation = false) => {
+    if (openAddress.fromAllocation || underCard) inlinePanel.current.scrollIntoView({ block: "start" });
+  }, [activeAddressId, openAddress, underCard]);
+  const openInlineAddress = (id, trigger, workId, fromAllocation = false, day = dateKey, fallback) => {
     if (trigger && !trigger.closest("dialog")) addressTrigger.current = trigger;
-    setOpenAddress({ id, day: dateKey, workId, fromAllocation });
+    // Keep the editor mounted across rotations, even with unsaved changes.
+    const mobile = window.matchMedia("(max-width: 767px)").matches;
+    if (mobile) setDayJobsOpen(true);
+    setOpenAddress({ id, day, workId, fromAllocation, mobile, fallback });
   };
   const closeInlineAddress = () => {
-    const trigger = addressTrigger.current;
+    const trigger = underCard
+      ? inlinePanel.current?.previousElementSibling?.querySelector('a[aria-current="true"]') ?? addressTrigger.current
+      : addressTrigger.current;
     setOpenAddress(null);
-    if (trigger?.closest("#calendar-day-allocation")) {
-      requestAnimationFrame(() => trigger.focus());
+    if (underCard || trigger?.closest("#calendar-day-allocation")) {
+      requestAnimationFrame(() => trigger?.focus());
     } else {
       trigger?.focus({ preventScroll: true });
     }
   };
-  const inlineIndex = filteredEvents.findIndex(event => event.id === activeAddressId);
-  const previousAddress = inlineIndex > 0 ? filteredEvents[inlineIndex - 1] : null;
-  const nextAddress = inlineIndex >= 0 ? filteredEvents[inlineIndex + 1] : null;
+  const previousAddress = inlineIndex > 0 ? panelEvents[inlineIndex - 1] : null;
+  const nextAddress = inlineIndex >= 0 ? panelEvents[inlineIndex + 1] : null;
+  const addressPanel = inlineAddress && <section ref={inlinePanel} tabIndex={-1} id="calendar-inline-address"
+    className={styles.inlineAddress} aria-label="Відкрита адреса"
+    onKeyDown={event => {
+      if (event.key === "Escape" && !event.defaultPrevented) closeInlineAddress();
+    }}>
+    <nav className={styles.inlineNavigation} aria-label="Перемикання між адресами дня">
+      <button type="button" disabled={!previousAddress} onClick={() => openInlineAddress(previousAddress.id, null, null, false, panelDay)}>← Попередня адреса</button>
+      <button type="button" disabled={!nextAddress} onClick={() => openInlineAddress(nextAddress.id, null, null, false, panelDay)}>Наступна адреса →</button>
+      <button type="button" onClick={closeInlineAddress}>Закрити</button>
+    </nav>
+    <Suspense fallback={<p role="status">Завантаження адреси…</p>}>
+      <InlineAddressDetails key={inlineAddress.id} embeddedAddressId={inlineAddress.id}
+        suggestedWorkDate={panelDay}
+        focusWorkId={openAddress.workId}
+        onSaved={() => refreshCurrentPeriod.current?.()} />
+    </Suspense>
+  </section>;
   const summary = calendarSummary(filteredEvents, datesToRender);
   const todayKey = useAlbertaDay();
   const addressCount = periodEvents.filter((event) => event.project_type === "Address").length;
@@ -401,6 +446,12 @@ const CalendarPage = () => {
     setSelectedDate(today);
     setCalendarMonth(today);
     setViewMode("week");
+  };
+  const selectMobileDay = day => {
+    const value = calendarDate(day);
+    setSelectedDate(value);
+    setCalendarMonth(value);
+    setViewMode("day");
   };
   const firstDay = calendarDate(datesToRender[0]);
   const lastDay = calendarDate(datesToRender.at(-1));
@@ -428,9 +479,25 @@ const CalendarPage = () => {
         <button type="button" onClick={handlePrev} className={styles.iconBtn} aria-label={viewMode === "week" ? "Previous week" : "Previous day"}><FaChevronLeft /></button>
         <DatePicker selected={selectedDate} onChange={(date) => { if (date) { setSelectedDate(date); setCalendarMonth(date); } }}
           onMonthChange={setCalendarMonth} calendarStartDay={1}
-          customInput={<button type="button" className={styles.datePickerBtn}>{headerText}<FaRegCalendarAlt /></button>}
+          locale={uk}
+          customInput={<button type="button" className={styles.datePickerBtn}>
+            <span className={styles.fullPeriod}>{headerText}</span><FaRegCalendarAlt />
+            <span className={styles.monthTitle}>{format(selectedDate, "LLLL yyyy", { locale: uk })}<FiChevronDown /></span>
+          </button>}
           renderDayContents={renderDayContents} calendarClassName={styles.customCalendar} />
+        <button type="button" className={styles.mobileToday} onClick={() => selectMobileDay(todayKey)}>Сьогодні</button>
         <button type="button" onClick={handleNext} className={styles.iconBtn} aria-label={viewMode === "week" ? "Next week" : "Next day"}><FaChevronRight /></button>
+      </div>
+      <div className={styles.mobileWeek} role="group" aria-label="Дні тижня">
+        {calendarDays(dateKey).map(key => {
+          const day = calendarDate(key);
+          return <button type="button" key={key} onClick={() => selectMobileDay(key)}
+            aria-label={format(day, "EEEE, d MMMM yyyy", { locale: uk })}
+            aria-current={key === todayKey ? "date" : undefined} aria-pressed={key === dateKey}>
+            <span>{format(day, "EEEEEE", { locale: uk })}</span>
+            <strong>{day.getDate()}</strong>
+          </button>;
+        })}
       </div>
       <div className={styles.viewControls} role="group" aria-label="Період календаря">
         <button type="button" aria-pressed={viewMode === "day"} onClick={() => setViewMode("day")} className={styles.textBtn}><FaRegCalendar /> День</button>
@@ -438,7 +505,7 @@ const CalendarPage = () => {
       </div>
       <div className={styles.dateExtras}>
         <button type="button" className={styles.textBtn} onClick={goToCurrentWeek}>Поточний тиждень</button>
-        <button type="button" onClick={fetchEvents} disabled={loading} className={styles.iconBtn} aria-label="Refresh calendar"><FaSyncAlt /></button>
+        <button type="button" onClick={fetchEvents} disabled={loading} className={styles.iconBtn} aria-label="Refresh calendar"><FaSyncAlt className={styles.desktopRefresh} /><FiRefreshCw className={styles.mobileRefresh} /></button>
       </div>
       <div className={styles.summaryBadges} role="status" title="Кількість проєктів за поточними фільтрами">
         {loading ? "Завантаження…" : loadError ? "Календар недоступний" : <>
@@ -450,7 +517,7 @@ const CalendarPage = () => {
       <button ref={searchToggle} type="button" className={styles.searchToggle} aria-label="Пошук" aria-expanded={searchOpen} aria-controls="calendar-search" onClick={() => { setSearchOpen(value => !value); setFiltersOpen(false); }}><FaSearch /><span>Пошук</span>{searchQuery && <span title={searchQuery} aria-label={`Пошук застосовано: ${searchQuery}`} className={styles.searchActive}>●</span>}</button>
       <label id="calendar-search" className={`${styles.searchContainer} ${searchOpen ? styles.searchOpen : ""}`}><FaSearch /><input ref={searchInput} onKeyDown={(event) => { if (event.key === "Escape") { setSearchOpen(false); searchToggle.current?.focus(); } }} aria-label="Пошук за адресою, WO, роботою або виконавцем" placeholder="Адреса, WO, робота, виконавець…" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} /></label>
       <button type="button" className={styles.expandButton} aria-pressed={onlyUnassigned} onClick={() => setOnlyUnassigned(value => !value)}>Лише непризначені</button>
-      <button type="button" className={`${styles.expandButton} ${styles.filterToggle}`} aria-expanded={filtersOpen} aria-controls="calendar-filters" onClick={() => { setFiltersOpen(value => !value); setSearchOpen(false); }}>Фільтри ({activeFilters})</button>
+      <button type="button" className={`${styles.expandButton} ${styles.filterToggle}`} aria-expanded={filtersOpen} aria-controls="calendar-filters" onClick={() => { setFiltersOpen(value => !value); setSearchOpen(false); }} aria-label={`Фільтри (${activeFilters})`}><FiSliders /><span>Фільтри ({activeFilters})</span>{activeFilters > 0 && <b>{activeFilters}</b>}</button>
       <div id="calendar-filters" className={`${styles.extraFilters} ${filtersOpen ? styles.filtersOpen : ""}`}>
       <select aria-label="Builder filter" value={selectedBuilder} onChange={(event) => setSelectedBuilder(event.target.value)}>{uniqueBuilders.map((name) => <option key={name} value={name}>{name === "All" ? "All Builders" : name}</option>)}</select>
       <select aria-label="Store filter" value={selectedStore} onChange={(event) => setSelectedStore(event.target.value)}>{uniqueStores.map((name) => <option key={name} value={name}>{name === "All" ? "All Stores" : name}</option>)}</select>
@@ -479,7 +546,11 @@ const CalendarPage = () => {
             </button></h2>
             <div className={styles.dayJobsActions}>
               <a className={styles.dayAllocationJump} href="#calendar-day-allocation">До розподілу ↓</a>
-              <div className={styles.projectTabs} role="group" aria-label="Друк вибраного дня">
+              <button type="button" className={styles.printToggle} aria-label="Параметри друку"
+                aria-expanded={printOpen} aria-controls="calendar-print-day" onClick={() => setPrintOpen(value => !value)}>
+                <FiPrinter aria-hidden="true" />
+              </button>
+              <div id="calendar-print-day" className={styles.projectTabs} role="group" aria-label="Друк вибраного дня">
                 <button type="button" disabled={!dayGroups.length} onClick={() => printDay("works")}>Друк робіт</button>
                 <button type="button" disabled={!dayGroups.length} onClick={() => printDay("workers")}>Друк працівників</button>
                 <button type="button" ref={summaryPreviewTrigger} className={styles.daySummaryButton} disabled={people === null}
@@ -489,9 +560,12 @@ const CalendarPage = () => {
           </div>
           <div id="calendar-day-job-cards" hidden={!dayJobsOpen}>
             <CalendarDay key={dateKey} dateKey={dateKey} events={filteredEvents} today={dateKey === todayKey}
-              showAll openInline={openInlineAddress} activeId={activeAddressId} onQuickAssign={setQuickAssignment} onDelete={deleteCalendarAddress} deletingId={deletingId} />
+              showAll addressPanel={underCard ? addressPanel : null} openInline={openInlineAddress} activeId={activeAddressId} onQuickAssign={setQuickAssignment} onDelete={deleteCalendarAddress} deletingId={deletingId} />
           </div>
         </section> : <div className={`${styles.weekRows} ${styles.fillWeek}`}>{datesToRender.map(key => <CalendarDay key={key} dateKey={key}
+        openInline={mobile ? (id, trigger, workId) => openInlineAddress(id, trigger, workId, false, key) : undefined}
+        activeId={key === panelDay ? activeAddressId : undefined}
+        addressPanel={key === panelDay && underCard ? addressPanel : null}
         events={calendarProjectsOnDay(filteredEvents, key)} today={key === todayKey} onQuickAssign={setQuickAssignment} onDelete={deleteCalendarAddress} deletingId={deletingId} />)}</div>}
     {dayView && !loading && !loadError && <CalendarVisitAttention key={dateKey} day={dateKey} projects={periodEvents} />}
     {dayView && !loading && !loadError && <section className={styles.dayAllocation}
@@ -499,24 +573,30 @@ const CalendarPage = () => {
       <UnassignedDayWorks entries={dayGroups.find(group => group.id == null)?.entries ?? []} onOpen={openInlineAddress} />
       <DayPeopleOverview key={dateKey} people={dayPeople} error={peopleError}
         addressOpen={Boolean(inlineAddress)} onOpen={openInlineAddress} onRetry={() => setPeopleRetry(value => value + 1)} />
-      {inlineAddress && <section ref={inlinePanel} tabIndex={-1} id="calendar-inline-address"
-        className={styles.inlineAddress} aria-label="Відкрита адреса"
-        onKeyDown={event => {
-          if (event.key === "Escape" && !event.defaultPrevented) closeInlineAddress();
-        }}>
-        <nav className={styles.inlineNavigation} aria-label="Перемикання між адресами дня">
-          <button type="button" disabled={!previousAddress} onClick={() => openInlineAddress(previousAddress.id)}>← Попередня адреса</button>
-          <button type="button" disabled={!nextAddress} onClick={() => openInlineAddress(nextAddress.id)}>Наступна адреса →</button>
-          <button type="button" onClick={closeInlineAddress}>Закрити</button>
-        </nav>
-        <Suspense fallback={<p role="status">Завантаження адреси…</p>}>
-          <InlineAddressDetails key={inlineAddress.id} embeddedAddressId={inlineAddress.id}
-            suggestedWorkDate={dateKey}
-            focusWorkId={openAddress.workId}
-            onSaved={() => refreshCurrentPeriod.current?.()} />
-        </Suspense>
-      </section>}
+      {!underCard && addressPanel}
     </section>}
+    {!dayView && !underCard && addressPanel}
+    {peopleOpen && <div className={styles.mobilePeople}>
+      <h2>{format(calendarDate(panelDay), "d MMMM yyyy", { locale: uk })}</h2>
+      <MobileDayPeople day={panelDay} dayView={dayView} people={people} dayPeople={dayPeople}
+        error={peopleError} onRetry={() => setPeopleRetry(value => value + 1)}
+        onOpen={(id, trigger, workId, fromAllocation, _day, project) => {
+          setPeopleOpen(false);
+          openInlineAddress(id, trigger, workId, fromAllocation, panelDay, project);
+        }} />
+    </div>}
+    <nav className={styles.mobileNav} aria-label="Розділи адміністратора">
+      <button type="button" aria-pressed={!peopleOpen} onClick={() => {
+        if (peopleOpen) {
+          setPeopleOpen(false);
+          requestAnimationFrame(() => window.scrollTo(0, calendarScroll.current));
+        } else container.current?.scrollIntoView({ block: "start" });
+      }}><FiCalendar />Календар</button>
+      <button type="button" aria-pressed={peopleOpen} onClick={() => {
+        if (!peopleOpen) calendarScroll.current = window.scrollY;
+        setPeopleOpen(true);
+      }}><FiUsers />Люди дня</button>
+    </nav>
     {quickAssignment && <CalendarAssignmentDialog {...quickAssignment}
       onClose={() => setQuickAssignment(null)} onSaved={() => refreshCurrentPeriod.current?.()} />}
     {summaryPreviewOpen && printPeople && <DaySummaryPreview {...summaryPrintData}
@@ -524,6 +604,23 @@ const CalendarPage = () => {
       onClose={() => setSummaryPreviewOpen(false)} onPrint={() => printDay("combined")} />}
   </section>;
 };
+
+function MobileDayPeople({ day, dayView, people, dayPeople, error, onRetry, onOpen }) {
+  const [projects, setProjects] = useState(null);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (dayView) return;
+    let cancelled = false;
+    setProjects(null);
+    readPeriodEvents(day, day, true, () => cancelled)
+      .then(rows => { if (!cancelled) setProjects(calendarDayProjects(rows, day)); })
+      .catch(() => { if (!cancelled) setProjects(false); });
+    return () => { cancelled = true; };
+  }, [dayView, day, retry]);
+  const rows = dayView ? dayPeople : people && projects ? calendarDayPeople(people, projects) : null;
+  return <DayPeopleOverview people={rows} error={error || projects === false}
+    onRetry={() => { onRetry(); setRetry(value => value + 1); }} onOpen={onOpen} />;
+}
 
 function DayPeopleOverview({ people, error, addressOpen, onOpen, onRetry }) {
   const [open, setOpen] = useState(true);
@@ -567,7 +664,7 @@ function DayPeopleOverview({ people, error, addressOpen, onOpen, onRetry }) {
                               onClick={click => {
                                 if (click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return;
                                 click.preventDefault();
-                                onOpen(project.id, click.currentTarget, work.id, true);
+                                onOpen(project.id, click.currentTarget, work.id, true, undefined, project);
                               }}>
                               <span><strong>{work.name}</strong><span>{project.address || "Адреса не вказана"}</span></span>
                               <FaChevronRight aria-hidden="true" />
@@ -688,7 +785,7 @@ function DaySummaryContent({ day, projects, people, category, filters, compact }
   const withoutJobs = projects.filter(project => project.dayWorks.length === 0);
   return <div className={`${styles.printSummaryContent} ${compact ? styles.printSummaryCompact : ""}`}>
       <div className={styles.printSummaryColumns}>
-        <section className={styles.printJobsSection} aria-label="Список робіт">
+        <section aria-label="Список робіт">
           <h2 className={styles.printSummarySectionHeading}>
             {category === "Сервіси" ? "Сервіси та роботи" : "Роботи та адреси"}
             <time className={styles.printSummaryDate} dateTime={day}>{format(calendarDate(day), "d MMMM yyyy", { locale: uk })}</time>
@@ -718,7 +815,7 @@ function DaySummaryContent({ day, projects, people, category, filters, compact }
             <ul>{withoutJobs.map(project => <li key={project.id}><PrintProjectIdentity project={project} day={day} /></li>)}</ul>
           </section>}
         </section>
-        <section className={styles.printStaffSection} aria-label="Список працівників">
+        <section aria-label="Список працівників">
           <h2 className={styles.printSummarySectionHeading}>Працівники</h2>
           <section className={`${styles.printStaffGroup} ${styles.printStaffAssignedGroup}`}>
             <h3>З роботами <span>{withWork.length}</span></h3>
@@ -841,10 +938,10 @@ function CalendarAssignmentDialog({ event, anchor, workIds, onClose, onSaved }) 
   );
 }
 
-function CalendarDay({ dateKey, events, today, showAll, openInline, activeId, onQuickAssign, onDelete, deletingId }) {
+function CalendarDay({ dateKey, events, today, showAll, addressPanel, openInline, activeId, onQuickAssign, onDelete, deletingId }) {
   const [preview, setPreview] = useState(null);
   return (
-    <CalendarDayRow dateKey={dateKey} items={events} today={today} showAll={showAll} edgeNavigation={!showAll}
+    <CalendarDayRow dateKey={dateKey} items={events} today={today} showAll={showAll} stackOnMobile={!showAll} edgeNavigation={!showAll}
       summary={events.length + " проєктів · " + calendarSummary(events).unassigned + " непризначених"}
       renderItem={event => {
         const workers = calendarWorkers(event);
@@ -857,7 +954,7 @@ function CalendarDay({ dateKey, events, today, showAll, openInline, activeId, on
           work.person_id == null && !hasCrew(work) && !["Ready", "Completed"].includes(work.status) &&
           (event.dayWorks ? event.dayWorks.some(row => row.id === work.id) : (work.date || event.date) === dateKey),
         ).map(work => work.id) : [];
-        return <article key={event.id} className={`${styles.card} ${styles.calendarProjectCard}`}
+        return <Fragment key={event.id}><article className={`${styles.card} ${styles.calendarProjectCard}`}
           data-assignment-status={ready ? "ready" : unassigned ? "unassigned" : "assigned"}><Link className={styles.cardLink} title={event.address}
           aria-current={event.id === activeId ? "true" : undefined}
           onClick={openInline ? (click) => {
@@ -886,6 +983,9 @@ function CalendarDay({ dateKey, events, today, showAll, openInline, activeId, on
             <span title={event.status} className={`${styles.status} ${ready ? styles.statusReady : event.status === "Not Finished" ? styles.statusUnfinished : styles.statusProgress}`}>{ready && <FaCheck aria-hidden="true" />} {status}</span>
           </span>
         </Link>
+          {event.address?.trim() && <a className={styles.mobileRoute} target="_blank" rel="noopener noreferrer"
+            href={"https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(event.address.trim())}
+            aria-label={"Маршрут до " + event.address}><FiNavigation aria-hidden="true" />Маршрут</a>}
           {unassigned && (workIds.length
             ? <button type="button" className={`${styles.unassignedLabel} ${styles.assignmentBadgeButton}`}
                 aria-label={`Непризначено: ${event.address}. Вибрати працівника`}
@@ -896,7 +996,9 @@ function CalendarDay({ dateKey, events, today, showAll, openInline, activeId, on
           {onDelete && <button type="button" className={styles.deleteAddressButton}
             aria-label={`Видалити адресу: ${event.address}`} title="Видалити адресу" disabled={deletingId != null}
             onClick={() => onDelete(event)}><FaTrash aria-hidden="true" /></button>}
-        </article>;
+        </article>
+          {event.id === activeId && addressPanel}
+        </Fragment>;
       }}
       overlay={preview && <CalendarPreview event={preview.event} anchor={preview.anchor} onClose={() => setPreview(null)}
         onOpenInline={openInline ? (workId) => {

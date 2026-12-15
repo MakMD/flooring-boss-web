@@ -1,4 +1,8 @@
-import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useAuth } from "../contexts/AuthContext";
+import { supabase } from "../supabaseClient";
+import feedback from "./FeedbackPage.module.css";
+import { useEffect, useState } from "react";
 import AdminListManager from "../components/AdminListManager/AdminListManager";
 import CompanyRulesEditor from "../components/CompanyRulesEditor";
 import styles from "./AdminPage.module.css";
@@ -85,6 +89,15 @@ function AdminSection({ id, title, icon: Icon, expanded, opened, onToggle, child
 }
 
 const AdminPage = () => {
+  const { user } = useAuth();
+  const [recipient, setRecipient] = useState(null);
+  useEffect(() => {
+    let active = true;
+    supabase.rpc("is_feedback_recipient").then(({ data }) => {
+      if (active && data === true) setRecipient(user.id);
+    });
+    return () => { active = false; };
+  }, [user.id]);
   const [selection, setSelection] = useState({ id: null, opened: new Set() });
   const toggleSection = (id) => setSelection(previous => ({
     id: previous.id === id ? null : id,
@@ -96,6 +109,10 @@ const AdminPage = () => {
       <div className={styles.layout}>
         <header className={styles.header}>
           <h1 className={styles.pageTitle}>Admin Panel</h1>
+          <div className={feedback.actions}>
+            <Link to="/admin/report">Повідомити про проблему</Link>
+            {recipient === user.id && <Link to="/admin/feedback">Вхідні звернення</Link>}
+          </div>
         </header>
 
         <div className={styles.managersList} role="group" aria-label="Admin sections"

@@ -22,5 +22,11 @@
 
 ## Scanner and repository evidence
 
-- `src/utils/scanFiles.js` prepares browser-selected images/PDFs. `src/Pages/AddressListPage.jsx` uploads scanned pages and maps the `scan-work-order` response into the editable form. The Deno handler is `supabase/functions/scan-work-order/index.ts`. `send-whatsapp-notification` is a separate Twilio-related Edge Function.
+- `src/utils/scanFiles.js` prepares browser-selected images/PDFs. `src/Pages/AddressListPage.jsx` maps the `scan-work-order` response into the editable form and uploads originals during save. The Deno handler is `supabase/functions/scan-work-order/index.ts`. `send-whatsapp-notification` is a separate Twilio-related Edge Function.
 - Check `package.json`, `vite.config.js`, `vercel.json`, `supabase/config.toml`, `tests/`, `supabase/migrations/` and `docs/`. SQL in `docs/` includes manual proposals and transition scripts. This repository is not a complete production schema export. `LOCAL_REVIEW.md` and `README.md` offer historical context. Prefer current call sites and tests when they diverge.
+
+## Trace a difference between local and hosted behavior
+
+Record the checkout root, branch, short HEAD, changed paths, running Vite root and port. Match the served module to the edited file. Check the effective feature switches for this build and the backend project identity without printing secrets. A localhost URL does not imply a local database. Compare the hosted frontend revision, deployed function and database contracts independently.
+
+For worker issues, identify the signed-in role, target worker, work ID and Alberta day. Follow the same assignment from Calendar through WorkerPortal to the report. An admin opening a profile via People can see controls hidden in a worker session. Check both roles before changing a gate.

@@ -18,6 +18,9 @@ export const supabase = {
       eq(field, value) { rows = rows.filter(row => field.split('.').reduce((item, key) => item?.[key], row) === value); return query; },
       gte(field, value) { rows = rows.filter(row => field.split('.').reduce((item, key) => item?.[key], row) >= value); return query; },
       lte(field, value) { rows = rows.filter(row => field.split('.').reduce((item, key) => item?.[key], row) <= value); return query; },
+      abortSignal() { return query; },
+      in(field, values) { rows = rows.filter(row => values.includes(row[field])); return query; },
+      maybeSingle() { return rows.length ? query.single() : Promise.resolve({ data: null, error: null }); },
       single() { one = true; return query; },
       order() { return query; }, not() { return query; }, or() { return query; }, range(from, to) { page = [from, to + 1]; return query; },
       then(resolve, reject) {

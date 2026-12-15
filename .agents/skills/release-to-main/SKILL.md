@@ -13,6 +13,10 @@ Use generic Superpowers review and finishing workflows when installed. This skil
 4. Prepare a PR draft with scope, behavior changes, verification results, known gaps, required environment settings, and rollout order. GitHub MCP is useful for read-only branch/PR/check status. Use local Git and a textual PR draft if GitHub access is absent. Opening a remote PR, pushing, merging, deploying, and applying SQL are separate operations with their own authorization.
 5. For scheduling or reporting releases, verify the target's current schema and flags before rollout. Include the prior known build and a data-preserving fallback. Never propose deleting reports, photos, assignment history, invoice records, or a bucket as a frontend rollback.
 
+## When a change is missing on the main site
+
+Compare the edited checkout and served local port against the hosted deployment revision and alias. Check build-time Vite flags, the targeted Supabase project, required migrations and the deployed Edge Function version separately. A new frontend build cannot install an RPC or publish scanner code. Report each verified layer and mark unknowns explicitly. For a rollback identify the exact prior change and recheck existing features without reverting unrelated work.
+
 **Example** — `$release-to-main Підготуй draft PR для щоденних звітів. Відокрем календарні правки. Без push, merge і deploy.`
 
 **Done when** the user has a reviewed file list, exact evidence, a draft PR, and a clear decision to proceed or hold. If requested, name the remaining approval, migration, or environment requirement.

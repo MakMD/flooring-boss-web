@@ -108,14 +108,6 @@
   font-weight: 600;
 }
 
-.searchableNoOptions {
-  padding: 12px;
-  color: var(--color-text-secondary);
-  font-size: 0.9rem;
-  text-align: center;
-  font-style: italic;
-}
-
 /* Працівник */
 .selectWorker {
   width: 100%;

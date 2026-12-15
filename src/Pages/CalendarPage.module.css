@@ -9,9 +9,6 @@
 .filterToggle { display: none; }
 .expandButton[aria-pressed="true"] { background: #fff0c9; color: #79540d; border-color: #cfa85c; }
 .calendarContainer * { box-sizing: border-box; }
-.pageHeading { margin: 4px 0 20px; }
-.pageHeading h1 { margin: 0 0 4px; font-size: clamp(26px, 3vw, 36px); letter-spacing: -.04em; }
-.pageHeading p { margin: 0; color: var(--color-text-secondary); }
 .navbar { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; padding: 12px; background: var(--color-secondary); color: #f3e1ba; border-radius: var(--border-radius-lg); }
 .navGroup, .viewControls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .iconBtn, .textBtn, .datePickerBtn { font: inherit; cursor: pointer; min-height: 44px; border: 1px solid #b89450; border-radius: 7px; background: transparent; color: #edd59e; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px; }
@@ -30,7 +27,7 @@
 .summaryBadges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .75rem; }
 .summaryBadges > span { padding: 6px 9px; border-radius: 6px; background: #faf8f3; color: #24211a; }
 .summaryBadges > .summaryUnassigned { background: #fff0c9; color: #79540d; }
-.expandButton, .moreButton { min-height: 44px; padding: 8px 14px; border: 1px solid var(--color-border); border-radius: 7px; cursor: pointer; background: var(--color-surface); color: var(--color-text-primary); font: inherit; font-size: .85rem; }
+.expandButton { min-height: 44px; padding: 8px 14px; border: 1px solid var(--color-border); border-radius: 7px; cursor: pointer; background: var(--color-surface); color: var(--color-text-primary); font: inherit; font-size: .85rem; }
 .weekRows { display: flex; flex-direction: column; gap: 10px; }
 .dayRow { display: grid; grid-template-columns: 180px minmax(0, 1fr); min-width: 0; background: var(--color-background); border: 1px solid var(--color-border); border-radius: 8px; }
 .dayLabel { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px; border-radius: 7px; background: var(--color-surface); color: var(--color-text-primary); min-height: 110px; }
@@ -52,11 +49,6 @@
 .card { min-width: 0; padding: 12px; border: 1px solid var(--color-border); border-left: 4px solid #d2a340; border-radius: 8px; background: var(--color-surface); color: var(--color-text-primary); text-decoration: none; display: flex; flex-direction: column; gap: 5px; transition: box-shadow .15s, border-color .15s; }
 .card { border-radius: 11px; box-shadow: 0 2px 5px #00000008; }
 .card:hover { box-shadow: 0 3px 10px #00000016; border-color: #b89450; }
-.ready { background: #f0f8f2; border-left-color: #43a563; }
-.inProgress { background: #f4f8fd; }
-:global([data-theme="dark"]) .inProgress { background: #1b2430; }
-.ready:hover { border-left-color: #43a563; }
-:global([data-theme="dark"]) .ready { background: #1c2920; }
 .cardAddress { font-size: .94rem; line-height: 1.35; overflow-wrap: anywhere; }
 .city { font-size: .78rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .cardMeta, .store, .notes { font-size: .78rem; color: var(--color-text-secondary); line-height: 1.4; overflow-wrap: anywhere; }
@@ -71,7 +63,6 @@
 .statusReady { background: #dcefe0; color: #226033; }
 .pickupLabel { background: #eee7fb; color: #63418a; }
 .statusUnfinished { background: #fbe1e4; color: #9a2836; }
-.moreButton { margin-top: 8px; width: 100%; font-size: .75rem; padding: 8px; }
 .empty, .loadingText { margin: 0; padding: 20px 10px; color: var(--color-text-secondary); font-size: .88rem; }
 .dateCell { position: relative; }
 .indicator { position: absolute; bottom: 1px; left: calc(50% - 3px); width: 6px; height: 6px; border-radius: 50%; }
@@ -81,7 +72,7 @@
 .customCalendar :global(.react-datepicker__header) { background: var(--color-surface); border-color: var(--color-border); }
 .customCalendar :global(.react-datepicker__current-month), .customCalendar :global(.react-datepicker__day-name), .customCalendar :global(.react-datepicker__day) { color: var(--color-text-primary); }
 .customCalendar :global(.react-datepicker__day--outside-month) { opacity: .5; }
-.customCalendar :global(.react-datepicker__day--selected), .customCalendar :global(.react-datepicker__day--keyboard-selected) { background: #d9b469; color: #24211a; }
+.customCalendar :global(.react-datepicker__day--selected), .customCalendar :global(.react-datepicker__day--keyboard-selected),
 .customCalendar :global(.react-datepicker__day:hover) { background: #d9b469; color: #24211a; }
 /* Wider, two-part cards trade horizontal space for height without hiding fields. */
 @media (min-width: 1101px) {
@@ -145,7 +136,7 @@
 .navbar .iconBtn { width: 40px; padding: 8px; }
 .navbar .textBtn, .navbar .iconBtn, .navbar .viewControls > button { border-color: #77756f; }
 .navbar .viewControls > button { padding: 7px 10px; gap: 6px; }
-.navbar .viewControls > button:first-child { color: #f1ede5; background: transparent; }
+@media (min-width: 768px) { .navbar .viewControls > button:first-child { color: #f1ede5; background: transparent; } }
 .navbar .viewControls > button:first-child > span:last-child { background: #ffffff18; color: inherit; padding: 2px 6px; }
 .navbar .filterBar { grid-area: filters; display: grid; grid-template-columns: minmax(220px, 1fr) auto auto auto; gap: 10px; margin: 0 -12px; padding: 10px 12px; background: var(--color-surface); border-top: 1px solid var(--color-border); border-radius: 0 0 9px 9px; align-items: center; }
 .navbar .searchContainer { color: var(--color-text-primary); }
@@ -295,26 +286,6 @@
  .calendarContainer .navbar .filterBar { order: 3; }
 }
 @media (max-width: 767px) {
- .navbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "dates dates" "filters filters" "extras view" "summary summary"; }
- .calendarContainer .navbar { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "dates dates" "view extras" "filters filters" "summary summary"; }
- .calendarContainer .navbar .dateExtras { justify-content: flex-end; }
- .navbar .navGroup { grid-area: dates; grid-template-columns: 44px minmax(0, 1fr) 44px; }
- .navbar .navGroup > .iconBtn:last-child { grid-column: 3; min-height: 44px; height: 44px; }
- .navbar button, .navbar input, .navbar select { min-height: 44px; }
- .navbar .iconBtn { width: 44px; }
- .navbar .datePickerBtn { font-size: 12px; }
- .dateExtras { grid-area: extras; gap: 4px; }
- .dateExtras .textBtn { font-size: 12px; padding-inline: 6px; }
- .navbar .viewControls { grid-area: view; gap: 3px; }
- .navbar .viewControls > button { padding-inline: 6px; font-size: 12px; }
- .navbar .viewControls svg { display: none; }
- .navbar .filterBar { grid-template-columns: auto auto minmax(0, 1fr); gap: 5px; }
- .navbar .searchToggle { grid-column: 1; min-width: 0; padding-inline: 8px; }
- .navbar .filterToggle { grid-column: 2; padding-inline: 6px; }
- .navbar .projectTabs { grid-row: 2; grid-column: 1 / -1; }
- .navbar .mobileFiltersOpen > .expandButton:not(.filterToggle) { grid-row: 3; }
- .navbar .extraFilters.filtersOpen { grid-row: 4; max-height: 35dvh; }
- .navbar .searchContainer.searchOpen { width: auto; max-width: none; left: 0; right: 0; }
  .cardsGrid {
    grid-auto-columns: 100%;
    gap: 0;
@@ -983,6 +954,7 @@
 }
 
 /* Admin calendar week navigation and project assignment states. */
+@media (min-width: 768px) {
 .calendarContainer .navbar .filterBar { background: var(--color-secondary); border-color: #ffffff24; }
 .calendarContainer .navbar :is(.navGroup, .dateExtras, .viewControls, .filterBar, .projectTabs) > button,
 .calendarContainer .navbar .datePickerBtn {
@@ -1003,6 +975,7 @@
 }
 .calendarContainer .navbar .searchActive { color: var(--color-text-light); }
 
+}
 .edgeNavigation.weekend:not(.today) .dayLabel { background: var(--color-background); }
 .edgeNavigation.today .dayLabel {
   background: color-mix(in srgb, var(--color-primary) 34%, var(--color-surface));
@@ -1113,4 +1086,148 @@
 .deleteAddressButton:disabled { opacity: .5; cursor: wait; }
 @media (pointer: coarse) {
   .deleteAddressButton { width: 44px; min-height: 44px; }
+}
+
+.expandedCards > .inlineAddress { grid-area: auto / 1 / auto / -1; }
+
+@media (max-width: 767px) {
+  .expandedCards > .inlineAddress {
+    margin-bottom: 8px;
+    border-color: var(--color-primary);
+    box-shadow: 0 4px 12px #0000000d;
+  }
+}
+
+.printToggle, .mobileWeek, .navGroup .mobileToday, .monthTitle, .mobileNav, .mobileRoute,
+.filterToggle svg, .filterToggle b, .mobileRefresh { display: none; }
+
+@media screen and (max-width: 767px) {
+  :global(main):has(.calendarContainer) { background: var(--color-surface); padding-inline: clamp(12px,4vw,24px); }
+  .calendarContainer {
+    --gold: #a36b06;
+    padding-bottom: calc(112px + env(safe-area-inset-bottom));
+    scroll-margin-top: var(--calendar-header-height, 60px);
+  }
+  :global([data-theme="dark"]) .calendarContainer { --gold: #ecc170; }
+  .stickyControls { position: relative; top: auto; background: var(--color-surface); padding: 0; }
+  .calendarContainer :is(.inlineAddress, .dayAllocation, .cardLink) {
+    scroll-margin-top: calc(var(--calendar-header-height, 60px) + 8px);
+    scroll-margin-bottom: 100px;
+  }
+  .calendarContainer .navbar {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) repeat(3,44px);
+    grid-template-areas: "dates dates dates dates" "week week week week" "view refresh search filters" "tabs tabs tabs tabs" "summary summary summary summary";
+    padding: 0 0 12px;
+    gap: 10px 2px;
+    border: 0;
+    border-bottom: 1px solid var(--color-border);
+    border-radius: 0;
+    color: var(--color-text-primary);
+    background: var(--color-surface);
+  }
+  .calendarContainer .navbar button {
+    min-height: 44px;
+    border: 0;
+    color: inherit;
+    padding: 0;
+    font: inherit;
+    background: transparent;
+    cursor: pointer;
+  }
+  .navbar .navGroup { grid-template-columns: 44px minmax(0,1fr) auto 44px; width: auto; margin: 0 -10px; gap: 2px; }
+  .navbar .navGroup > .iconBtn:last-child { grid-column: 4; height: 44px; }
+  .navbar .iconBtn { width: 44px; }
+  .navbar .datePickerBtn { justify-content: flex-start; }
+  .monthTitle { display: block; font: 750 clamp(15px,4.7vw,21px)/1.25 var(--font-heading); }
+  .monthTitle::first-letter, .mobileWeek span { text-transform: capitalize; }
+  .navbar .monthTitle svg { display: inline; margin-left: 5px; vertical-align: middle; }
+  .navbar .navGroup .mobileToday { display: inline-block; color: var(--gold); font-size: clamp(14px,4vw,18px); font-weight: 700; }
+  .mobileWeek { grid-area: week; display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); }
+  .navbar .mobileWeek button { display: grid; place-content: center; gap: 4px; min-height: clamp(50px,12.6vw,64px); border-radius: 10px; position: relative; font-size: .9rem; }
+  .mobileWeek strong { font: 750 1.2rem/1 var(--font-heading); }
+  .mobileWeek button + button::before { content: ""; position: absolute; inset: 15% auto 15% 0; border-left: 1px solid var(--color-border); }
+  .mobileWeek button:is([aria-pressed=true], [aria-pressed=true] + button)::before { display: none; }
+  .navbar .mobileWeek button[aria-current=date] { color: var(--gold); }
+  .navbar .dateExtras, .navbar .filterBar { display: contents; }
+  .navbar .viewControls { display: grid; grid-template-columns: 1fr 1.2fr; max-width: 210px; gap: 0; background: var(--color-background); border-radius: 10px; }
+  .navbar .viewControls button { font-size: clamp(12px,3.8vw,16px); border-radius: inherit; }
+  .navbar .dateExtras .iconBtn { grid-area: refresh; }
+  .navbar .filterToggle { grid-area: filters; position: relative; }
+  .navbar .searchToggle { grid-area: search; width: 44px; min-width: 0; gap: 2px; }
+  .navbar .filterToggle b { display: block; position: absolute; top: 0; right: 2px; font-size: 11px; color: var(--gold); }
+  .navbar :is(.filterToggle,.searchToggle,.dateExtras) svg { display: block; font-size: 19px; }
+  .navbar .dateExtras .desktopRefresh, .navbar .fullPeriod, .navbar .viewControls svg, .navbar .filterToggle span,
+  .navbar .dateExtras .textBtn, .navbar .searchToggle > span:first-of-type { display: none; }
+  .navbar .projectTabs { grid-area: tabs; display: flex; gap: 6px; width: 100%; }
+  .navbar .projectTabs button { border: 1px solid var(--color-border); border-radius: 10px; font-size: .88rem; }
+  .navbar .projectTabs button:not([aria-pressed]) { order: 2; flex: 0 0 22%; }
+  .calendarContainer .navbar button[aria-pressed=true] { color: white; background: #b77a09; border-color: #b77a09; font-weight: 700; }
+  .navbar .searchActive { color: var(--gold); }
+  .navbar .searchContainer.searchOpen, .navbar .extraFilters.filtersOpen, .navbar .mobileFiltersOpen > .expandButton:not(.filterToggle) {
+    position: static; grid-column: 1/-1; grid-row: auto; width: auto; max-width: none;
+  }
+  .navbar .extraFilters.filtersOpen { max-height: none; }
+  .navbar .summaryBadges { font-size: .82rem; color: var(--color-text-secondary); }
+  .weekRows { gap: 6px; }
+  .calendarContainer .dayRow { background: var(--color-surface); border: 0; grid-template-columns: minmax(0,1fr); }
+  .calendarContainer .dayRow .dayLabel { display: flex; flex-flow: row wrap; justify-content: flex-start; align-items: center; background: transparent; border: 0; padding: 15px 0 8px; color: inherit; }
+  .dayRow .dayLabel h2 { font: 800 1.3rem/1.2 var(--font-heading); }
+  .dayRow .dayLabel small { order: 1; background: transparent; color: var(--gold); }
+  .dayRow .dayLabel > span { order: 2; margin-left: auto; font-size: .75rem; }
+  .mobileStack .edgeArrow { display: none; }
+  .printToggle { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; background: none; border: 0; color: inherit; font-size: 19px; }
+  .printToggle[aria-expanded=false] + .projectTabs { display: none; }
+  .dayJobsHeader { gap: 2px; margin-bottom: 0; }
+  .dayJobsHeader .dayAllocationJump { font-size: .8rem; }
+  .dayJobs .dayRow .dayLabel { display: none; }
+  .calendarContainer .navbar .extraFilters.filtersOpen { order: 4; }
+  .navbar .summaryBadges { justify-self: center; }
+  .navbar .summaryBadges > span { color: var(--color-text-secondary); }
+  .calendarContainer .navbar button[aria-expanded=true] { color: var(--gold); }
+  .calendarContainer .navbar .searchContainer.searchOpen { box-sizing: border-box; width: 100%; }
+  .calendarContainer .navbar .searchContainer input { min-width: 0; font-size: 16px; }
+  .dayBody { padding: 0; }
+  .dayRow .cardsGrid { gap: 0; }
+  .cardsGrid .calendarProjectCard {
+    display: grid; grid-template-columns: 1fr auto; align-items: center;
+    padding: 14px 0 7px 18px; gap: 0 5px;
+    box-shadow: none; border: 0; border-bottom: 1px solid var(--color-border); border-radius: 0; min-width: 0;
+  }
+  .calendarProjectCard::before { content: ""; position: absolute; inset: 16px auto 16px 0; width: 5px; border-radius: 6px; background: #dfa719; }
+  .calendarProjectCard[data-assignment-status=ready]::before { background: #43a563; }
+  .calendarProjectCard .cardLink { grid-column: 1/-1; padding: 0 44px 0 0; min-height: 88px; gap: 3px; }
+  .calendarProjectCard .cardAddress { font: 750 clamp(18px,5vw,22px)/1.2 var(--font-heading); padding: 0; }
+  .calendarProjectCard .cardFooter { margin: 0; padding-top: 2px; }
+  .calendarProjectCard .cardFooter > .status:last-child { margin-left: 0; }
+  .calendarProjectCard .previewButton, .calendarProjectCard .deleteAddressButton { right: 0; width: 44px; height: 44px; }
+  .calendarProjectCard .previewButton { top: 6px; }
+  .calendarProjectCard .deleteAddressButton { top: 50px; }
+  .mobileRoute { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; width: fit-content; font-weight: 700; color: var(--gold); text-decoration: none; }
+  .mobileRoute svg { font-size: 20px; }
+  .calendarProjectCard :is(.assignmentBadge,.assignmentBadgeButton) { align-self: center; margin: 0; }
+  .calendarProjectCard .assignmentBadgeButton { min-height: 44px; }
+  .mobileNav {
+    position: fixed; inset-inline: 12px; bottom: max(10px,env(safe-area-inset-bottom)); z-index: 15;
+    display: flex; background: var(--color-surface); padding: 12px 4px; border-radius: 16px;
+    border: 1px solid var(--color-border); box-shadow: 0 4px 16px #0002;
+  }
+  .mobileNav :is(a,button) { flex: 1; min-height: 54px; display: grid; justify-items: center; align-content: center; gap: 4px; font: 600 clamp(14px,3.8vw,16px)/1.2 var(--font-heading); text-decoration: none; color: inherit; border: none; padding: 0; background: none; }
+  .mobileNav button + button { border-left: 1px solid var(--color-border); }
+  .mobileNav button[aria-pressed=true] { color: var(--gold); }
+  .mobilePeople {
+    position: fixed;
+    inset: var(--calendar-header-height, 60px) 0 0;
+    background: var(--color-surface);
+    z-index: 14;
+    padding: 12px 14px calc(112px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .mobilePeople > h2 { font: 750 1.25rem var(--font-heading); margin: 4px 0 14px; }
+  .mobilePeople .dayPeopleList { max-height: none; overflow: visible; }
+  .calendarContainer:has(.mobilePeople) > :not(.mobilePeople, .mobileNav) { visibility: hidden; }
+  .mobileStack .inlineAddress { grid-column: 1 / -1; margin: 8px 0; border-color: var(--color-primary); }
+  .mobileNav svg { font-size: 28px; }
+  .calendarContainer :is(button, input, select, textarea, a) { scroll-margin-bottom: calc(104px + env(safe-area-inset-bottom)); }
 }

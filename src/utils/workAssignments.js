@@ -53,6 +53,7 @@ export function assignmentPanelRows(legacy, periods, start, end, allowOrderFallb
 export function workerAddressDetails(address) {
   const builder = address?.builders;
   return {
+    planned_sqft: address?.planned_sqft,
     service_day: address?.date,
     service_time: address?.service_time,
     builder_id: builder?.id,

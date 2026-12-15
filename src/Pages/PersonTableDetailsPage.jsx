@@ -350,7 +350,7 @@ const PersonTableDetailsPage = () => {
             </div>
 
             <div className={styles.detailCard}>
-              <h3 className={styles.screenTitle}>
+              <h3>
                 INVOICE: {person.name} <br />
                 <span style={{ fontSize: "0.85rem", fontWeight: "normal" }}>
                   {tableInfo.name}

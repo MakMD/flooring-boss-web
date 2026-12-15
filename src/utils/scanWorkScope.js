@@ -103,6 +103,28 @@ function uniqueRows(items) {
   return [...new Map(items.map(item => [normalized(item.original || item.text), item])).values()];
 }
 
+// Physical row numbers can drift when a printed line contains material and labor.
+const operations = [
+  { note: /\b(?:floor (?:levell?(?:ing|er)|sanding)|level(?:l?ing)? and sanding)\b|вирівнюв|шліфув/i,
+    job: /\b(?:prep(?:aration)?|levell?ing|sanding)\b|підготовк|вирівнюв|шліфув/i },
+  { note: /\b(?:water|gas|plumbing)(?:\s+(?:or|and|\/)\s+\w+)?\s+lines?\b|водопровідн|газов[іих]+ ліні/i,
+    job: /\b(?:appliances?|washer|dryer|fridge|stove)\b|переміщення техніки|пральн\p{L}* машин/iu },
+  { note: /\b(?:reducers?|transitions?)\b|перехідник|поріж/i,
+    job: /\b(?:reducers?|transitions?)\b|перехідник|поріж/i },
+];
+
+function operationTarget(note, physical, labor, route) {
+  const text = clean(note.original) || clean(note.ukrainian);
+  const hints = operations.filter(op => op.note.test(text));
+  if (!hints.length) return undefined;
+  if (hints.length !== 1) return null;
+  const matches = labor.filter(row => hints[0].job.test([row.name, row.description, row.work_name_uk].join(" ")) &&
+    !scopeClashes(normalized(physical?.area), normalized(row.area)) &&
+    (!physical?.sources?.length || !row.sources?.length || sharePage(physical, row)));
+  if (matches.length !== 1 || (route?.work_id && route.work_id !== matches[0].id)) return null;
+  return matches[0];
+}
+
 export function scanWorkScope(rows, instructions, semantic) {
   const labor = rows.filter(row => row.category === "labor");
   const installations = labor.filter(isFlooringInstallation);
@@ -162,6 +184,18 @@ export function scanWorkScope(rows, instructions, semantic) {
     if (note.scope === "unknown") {
       unresolved.push(note);
       continue;
+    }
+    if (note.scope === "work" && !explicitTrades.length) {
+      const target = operationTarget(note, physical, labor, route);
+      if (target !== undefined) {
+        if (target) add(target);
+        else unresolved.push(note);
+        continue;
+      }
+      if (exact && route?.work_id && route.work_id !== exact.id) {
+        unresolved.push(note);
+        continue;
+      }
     }
     if (note.scope === "work" && exact && (!explicitTrades.length || explicitTrades.includes(tradeFor(exact)))) {
       add(exact);

@@ -5,6 +5,7 @@ import { Link, useParams, useNavigate } from "react-router-dom";
 import { supabase } from "../supabaseClient";
 import {
   FaArrowLeft,
+  FaCopy,
   FaPlus,
   FaEdit,
   FaCheck,
@@ -1034,7 +1035,7 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
                   <AddressFileGallery key={sourceAddressId} files={sourceFloorPlans} bucket={BUCKET_NAME}
                     onImageClick={openLightbox} />
                 </section>}
-                <WorkerVisitBriefEditor key={addressId} addressId={addressId} defaultOpen
+                <WorkerVisitBriefEditor key={`brief-${addressId}`} addressId={addressId} defaultOpen
                   files={[...floorPlans, ...sourceFloorPlans]} sourceBucket={BUCKET_NAME} aiNotes={aiNotes}
                   scopedGeneral={documentDetails?.scopedGeneral} />
               </div>
@@ -1218,7 +1219,22 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
               className={styles.titleInput}
             />
           ) : (
-            <h1 className={styles.pageTitle}>{addressData.address}</h1>
+            <h1 className={styles.pageTitle}>
+              <span>{addressData.address}</span>
+              {addressData.address?.trim() && (
+                <button type="button" className={styles.copyAddress} aria-label="Скопіювати адресу"
+                  title="Скопіювати адресу" onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(addressData.address.trim());
+                      toast.success("Адресу скопійовано");
+                    } catch {
+                      toast.error("Не вдалося скопіювати. Затисніть текст адреси й виберіть «Копіювати».");
+                    }
+                  }}>
+                  <FaCopy aria-hidden="true" />
+                </button>
+              )}
+            </h1>
           )}
           <button
             className={commonStyles.buttonPrimary}

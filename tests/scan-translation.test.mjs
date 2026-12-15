@@ -46,3 +46,11 @@ test("the server flags English copies and literal construction terms", () => {
   assert.ok(translationProblems("Replace Laundry Room Header", "Замінити заголовок пральної").some(p => p.code === "TRANSLATION_TERM_HEADER"));
   assert.deepEqual(translationProblems("No warranty on repairs", "Без гарантії на ремонт"), []);
 });
+
+test("worker notes hide unlabelled rates and grouped totals while retaining measurements", () => {
+  for (const rate of ["1.75/SF", "1,20 за ft²", "1.20 per sq ft", "50/EA", "Rate: $1.75/SF 784.14", "1.75/SF 784.14", "50/EA · 100.00", "1,030.97", "CAD 40.00/FT²"]) {
+    assert.equal(stripWorkPrices("Монтаж 448.08 SF · " + rate), "Монтаж 448.08 SF");
+  }
+  const keep = "1,030.97 SF, 4.5 mm, 1/2 inch, 859.14 ft², 2 шт";
+  assert.equal(stripWorkPrices(keep), keep);
+});

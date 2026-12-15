@@ -17,3 +17,16 @@
 ## Evidence to collect
 
 Show local file names and, if target access is authorized, migration history and relevant policy or function definitions. List which of legacy data, new data, own access, outsider denial, anonymous denial, and retry/rollback cases were exercised. Distinguish defined RLS policies from their environment-specific grants and actual HTTP behavior.
+
+## Diagnose a portal or scan request
+
+Capture the failed operation, sanitized PostgREST code and missing signature or column. Compare migration history with actual columns, function arguments, grants, RLS and bucket policies. Check these files under `supabase/migrations/` as applicable.
+
+| Symptom | Contract to compare |
+| --- | --- |
+| Start unavailable or wrong day | `20261207000000_worker_work_time.sql`, `20261209000000_test_worker_time_access.sql`. Verify assignment and server date before changing eligibility. |
+| 400 on daily reads or missing v3 | `20261208000000_worker_report_photo_comments.sql`. Check photo_comments and save signatures. Only use a compatible v2 path for a known missing contract. Keep unsaved comments visible and recoverable. |
+| 404 on get_worker_visit_brief | `20261208010000_worker_visit_briefs.sql`, then `20261208011000_worker_visit_attention.sql` for calendar attention. Check the exact argument names and authenticated role. |
+| Missing work_order_scan_details | `20261208012000_work_order_scan_details.sql`. Check table visibility and save_scanned_project_details together before uploading originals. Preserve reviewed edits on failure. |
+
+Distinguish absent objects from stale schema cache, wrong project or denied access. Never treat permission errors as permission to bypass policy. Present the smallest dependency-ordered remedy. Avoid blanket application of pending SQL or migration history repair based only on an HTTP error.

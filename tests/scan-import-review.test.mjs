@@ -385,3 +385,31 @@ test("an area or product label only becomes a work when the row states an action
   ]);
   assert.equal(review.needsReview, true);
 });
+
+test("misaligned labor notes follow unique compatible operations, never just the shifted row", () => {
+  const work_types = [
+    { id: "r", category: "labor", name: "Supply & Install Rubber/Vinyl Reducer/Transition" },
+    { id: "p", category: "labor", name: "General Prep Work" },
+    { id: "a", category: "labor", name: "Appliance Manipulation Per Piece" },
+  ];
+  const instructions = [
+    { id: "1", scope: "work", work_type_id: "r", original: "Floor leveling and sanding", ukrainian: "Вирівняти підлогу" },
+    { id: "2", scope: "work", work_type_id: "p", original: "Water or gas lines NOT INCLUDED", ukrainian: "Газ і воду НЕ включено" },
+    { id: "3", scope: "work", work_type_id: "p", original: "Installer to supply reducer", ukrainian: "Монтажник надає перехідник" },
+  ];
+  for (const semantic of [null, { note_links: [{ note_id: "1", work_id: "p" }, { note_id: "2", work_id: "a" }] }]) {
+    const { rows } = scanImportReview({ work_types, instructions, semantic });
+    for (const [i, target] of [1, 2, 0].entries()) {
+      assert.deepEqual(rows.filter(row => row.notes.includes(instructions[i].ukrainian)).map(row => row.id), [work_types[target].id]);
+    }
+  }
+  for (const extra of [
+    { work_types: [...work_types, { ...work_types[1], id: "p2" }] },
+    { semantic: { note_links: [{ note_id: "1", work_id: "r" }] } },
+    { work_types: work_types.filter(row => row.id !== "p") },
+  ]) {
+    const review = scanImportReview({ work_types, instructions: instructions.slice(0, 1), ...extra });
+    assert.ok(review.rows.every(row => !row.notes.includes("Вирівняти підлогу")));
+    assert.equal(review.unresolved.length, 1);
+  }
+});

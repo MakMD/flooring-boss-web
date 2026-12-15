@@ -1,0 +1,64 @@
+.page {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 20px 12px 48px;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--color-text-primary);
+}
+.page h1 { font-size: clamp(1.3rem, 4vw, 1.65rem); margin: 0; }
+.page a { color: inherit; }
+.card {
+  padding: clamp(14px, 3vw, 22px);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-lg);
+  box-shadow: var(--shadow-sm);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.card time { font-size: .875rem; color: var(--color-text-secondary); }
+.card p { white-space: pre-wrap; margin: 0; line-height: 1.5; }
+.card textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 1rem;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-md);
+  background: var(--color-background);
+  color: inherit;
+  resize: vertical;
+}
+.card img { width: 100%; border-radius: var(--border-radius-md); }
+form.card img { max-height: 210px; object-fit: contain; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.page button, .upload, .actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--border-radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
+  text-decoration: none;
+  font-size: .94rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.upload { position: relative; overflow: hidden; }
+.upload:focus-within { outline: 2px solid var(--color-primary); }
+.upload input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.page .send, .actions a:first-child { background: var(--color-primary); border-color: transparent; color: #211c13; }
+.page .send { min-height: 50px; }
+.page button:disabled { opacity: .55; cursor: default; }
+.page [role="alert"] { color: var(--color-danger); }
+
+.page button[aria-pressed="true"] { background: var(--color-primary); color: #211c13; border-color: transparent; }

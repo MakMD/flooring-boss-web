@@ -171,7 +171,7 @@ const CompanyTablesPage = () => {
                 className={styles.tableItem}
                 onClick={() => handleTableClick(table.id)}
               >
-                <div className={styles.tableInfo}>
+                <div>
                   <h3>{table.name}</h3>
                   <p>Invoices: {table.invoiceCount}</p>
                 </div>

@@ -149,25 +149,12 @@
 }
 
 /* Фото оригінал у формі */
-.previewImageDoc {
-  max-height: 200px;
-  border-radius: 8px;
-  object-fit: contain;
-  border: 1px solid var(--color-border);
-  align-self: flex-start;
-  margin-top: 8px;
-  background-color: #fff;
-}
 
 .content {
   background-color: var(--color-surface);
 }
 
-.listContainer {
-  display: flex;
-  flex-direction: column;
-}
-
+.listContainer,
 .dayGroup {
   display: flex;
   flex-direction: column;
@@ -565,7 +552,6 @@
 
 .scanRowEvidence { display: block; margin-top: 2px; color: var(--color-text-secondary); }
 
-
 .headerActions, .formActions, .formFooter {
   display: flex;
   align-items: center;
@@ -686,3 +672,6 @@
   .projectTypes button { flex: 1; }
   .formActions > button, .formFooter > button { flex: 1 1 auto; width: auto; white-space: normal; }
 }
+
+.learnName { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; min-height: 44px; cursor: pointer; }
+.learnName input { flex-shrink: 0; accent-color: var(--color-primary); }

@@ -207,7 +207,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
             const errorJson = await error.context.json();
             errorDetails = errorJson.error || errorJson;
           }
-        } catch (e) {
+        } catch {
           /* ignore */
         }
         console.error("SERVER ERROR DETAILS:", errorDetails);

@@ -220,6 +220,7 @@ const Header = () => {
           alt="Flooring Boss Logo"
           className={styles.logo}
         />
+        {((userRole === "worker" && workerPortal) || location.pathname === "/calendar") && <span className={styles.workerBrand} aria-hidden="true">Flooring <span>Boss</span></span>}
       </Link>
 
       <button

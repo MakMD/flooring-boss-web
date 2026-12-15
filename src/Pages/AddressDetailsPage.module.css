@@ -308,7 +308,6 @@
   color: var(--color-text-primary);
 }
 
-.fileList,
 .notesList {
   display: flex;
   flex-direction: column;
@@ -316,7 +315,6 @@
   margin-top: 0;
 }
 
-.fileItem,
 .noteItem {
   display: flex;
   justify-content: space-between;
@@ -331,22 +329,6 @@
 .noteItem {
   border-left: 4px solid var(--color-primary);
 }
-
-.fileLink {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--color-primary);
-  text-decoration: none;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.spinner {
-  animation: spin 1s linear infinite;
-}
 @keyframes spin {
   from {
     transform: rotate(0deg);
@@ -354,11 +336,6 @@
   to {
     transform: rotate(360deg);
   }
-}
-
-.disabledLink {
-  color: var(--color-text-secondary);
-  cursor: wait;
 }
 
 .addNoteForm {
@@ -790,3 +767,30 @@
   border-top: 1px solid var(--color-border);
 }
 .sourceContext h4 { margin: 0 0 8px; }
+
+.copyAddress { display: none; }
+@media (max-width: 992px), (pointer: coarse) {
+  .header .pageTitle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+  .header .copyAddress {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--color-primary) 15%, var(--color-surface));
+    color: var(--color-text-primary);
+    font-size: 18px;
+    cursor: pointer;
+  }
+}
+@media (max-width: 992px) {
+  .embeddedContainer .header .pageTitle { flex: initial; align-self: stretch; }
+}

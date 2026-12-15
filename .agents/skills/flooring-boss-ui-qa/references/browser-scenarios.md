@@ -18,3 +18,10 @@ Keep authenticated browser sessions separate. A feature flag read with `import.m
 | Invoice | Inspect table, totals, and existing flow. Opening a print preview or generating a test PDF is different from saving an invoice. Use a synthetic invoice for change-producing tests. |
 
 If the browser does not expose a loaded image's request or status, report the visible result and use the approved test environment for transport or permission checks.
+
+## Worker and calendar acceptance
+
+- At 390 px, 440 × 956 and desktop, scroll a long task with the keyboard open and closed. Check that the opaque header, sticky Save and bottom navigation leave the first and last fields reachable. Check camera controls, per-photo comments, visible save feedback and tap targets of at least 44 CSS px.
+- Preserve the compact black/gold layout, distinct finish and save actions, one visible timer, direct task switching, full instructions and a short “З вами” line. Avoid nested panels and duplicate selection highlights. Compare before and after at the same scroll position. A visual cleanup must retain existing actions.
+- In day and week views check narrow worker lists, long names, grouping by address and filters. On a synthetic address exercise cancel, failed delete and confirmed soft delete. Check refresh, counts and selection after each. Verify `is_deleted` and retained history without deleting live data.
+- For portal checks outside the calendar mock, use synthetic auth and API fixtures. Set dummy environment values and block unmocked outbound requests before navigation. Check console keys and failed requests after switching jobs. Record which cases used mocks.

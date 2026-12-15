@@ -145,13 +145,6 @@
   font-size: clamp(1.05rem, 1.8vw, 1.3rem);
 }
 
-.infoText {
-  color: #666666;
-  text-align: center;
-  padding: 40px 20px;
-  font-size: 1.05rem;
-}
-
 .legacyReport > summary {
   padding: 12px 0;
   font-weight: 600;
@@ -160,8 +153,7 @@
 }
 
 /* --- ДЕТАЛІ ОБ'ЄКТА ТА ПРОФІЛЬ --- */
-.projectDetail,
-.calendarTab {
+.projectDetail {
   background-color: #ffffff;
   min-height: 100%;
   padding: 24px 20px;
@@ -269,7 +261,6 @@
   margin-bottom: 28px;
 }
 
-.statusSelect,
 .textarea {
   width: 100%;
   padding: 14px;
@@ -282,7 +273,6 @@
   box-sizing: border-box;
 }
 
-.statusSelect:focus,
 .textarea:focus {
   outline: none;
   border-color: #b02a48;
@@ -717,8 +707,7 @@ details[open] > .referenceSummary > svg:last-child {
     justify-content: center;
     grid-template-columns: minmax(0, 360px);
   }
-  .projectDetail,
-  .calendarTab {
+  .projectDetail {
     border-radius: 8px;
     border: 1px solid #e0e0e0;
     padding: 32px;
@@ -919,13 +908,6 @@ details[open] > .referenceSummary > svg:last-child {
   font-size: 1.1rem;
   font-weight: 700;
   color: #222222;
-}
-
-.instructionContent {
-  font-size: 0.95rem;
-  line-height: 1.6;
-  color: #444444;
-  white-space: pre-wrap;
 }
 .detailTeam {
   display: flex;
@@ -1336,4 +1318,32 @@ details[open] > .referenceSummary > svg:last-child {
   color: var(--color-text-secondary);
   font-size: .825rem;
   overflow-wrap: anywhere;
+}
+
+.inboxBell { position: relative; }
+.inboxBell .badge { right: 0; top: 0; }
+.history { max-width: 760px; margin: auto; padding: 14px; }
+.history article { border-bottom: 1px solid var(--color-border); }
+.history button { background: none; border: 0; padding: 12px; min-height: 44px; color: inherit; cursor: pointer; }
+.history article > button { width: 100%; display: grid; text-align: left; gap: 5px; overflow-wrap: anywhere; }
+.history article > button[aria-expanded=true] { background: var(--color-background); }
+.portalFooter .bottomNav { gap: 0; border: 0; }
+.portalFooter .navItem { color: var(--color-text-primary); font-size: .9rem; }
+.portalFooter .navItem + .navItem { border-left: 1px solid var(--color-border); border-radius: 0; }
+.portalFooter .activeNav { color: #a36b06; background: none; }
+:global([data-theme="dark"]) .portalFooter .activeNav { color: var(--color-primary); }
+@media (max-width: 767px) {
+  .portalContainer.calendarPortal, .portalWrapper:has(.calendarPortal) { background: var(--color-surface); }
+  .portalFooter {
+    inset-inline: 12px;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    border-radius: 16px;
+    box-shadow: 0 4px 16px #0002;
+    border: 1px solid var(--color-border);
+  }
+  .portalFooter .bottomNav { padding: 12px 4px; border-radius: inherit; }
+  .portalFooter .navItem { font-size: clamp(14px, 3.8vw, 16px); min-height: 54px; }
+  .portalFooter .navItem svg { width: 29px; height: 29px; }
+  .portalContainer:has(.reportActions:not(:empty)) > .contentArea { padding-bottom: calc(200px + env(safe-area-inset-bottom, 0px)); }
+  .portalFooter .reportActions { border: 0; }
 }

@@ -1,3 +1,5 @@
+import { applyNameRules, nameSuggestion, suggestNames } from "../utils/scanLearning.js";
+import { recordScan, scanReport, savedReport } from "../utils/diagnostics.js";
 import { scanTranslation } from "../utils/scanTranslation.js";
 import ScanDocumentDetails from "../components/ScanDocumentDetails.jsx";
 import { stripWorkPrices } from "../utils/workerInstructions.js";
@@ -508,6 +510,11 @@ const AddressListPage = () => {
       throw new Error(message);
     }
 
+    if (values.scan_import_id) {
+      const learning = await suggestNames(supabase, values.scan_import_id, selectedWorks);
+      if (learning === "sent") toast.success("Назви надіслано на підтвердження.");
+      if (learning === "error") toast.error("Проєкт збережено, але приклади не вдалося надіслати.");
+    }
     toast.success("Project created successfully!");
     setCreatedProject({ id: newAddressData.id, name: newAddressData.address || values.address });
     resetForm();
@@ -524,8 +531,10 @@ const AddressListPage = () => {
     setScanSaveError(null);
     try {
       await saveProjectToDatabase(values, resetForm);
+      if (values.scan_import_id) recordScan(values.scan_import_id, () => savedReport(values));
     } catch (error) {
       const message = error.message || "Не вдалося зберегти проєкт.";
+      if (values.scan_import_id) recordScan(values.scan_import_id, () => ({ kind: "save_failed", tags: ["SAVE"] }));
       if (values.scan_import_id) setScanSaveError({ id: values.scan_import_id, message });
       else toast.error(message);
     } finally {
@@ -618,6 +627,13 @@ const AddressListPage = () => {
     if (selectedFilesToScan.length === 0 || isScanning) return;
 
     setScanProblem(null);
+    const scanId = crypto.randomUUID();
+    const started = Date.now();
+    let phase = "PREPARE";
+    const scanMetrics = {};
+    const failed = () => recordScan(scanId, () => ({
+      kind: "failed", tags: [phase], metrics: { ...scanMetrics, ms: Date.now() - started },
+    }));
     setIsScanning(true);
     const toastId = toast.loading(
       `Підготовка документів · ${selectedFilesToScan.length}`,
@@ -626,9 +642,11 @@ const AddressListPage = () => {
     try {
       const originals = selectedFilesToScan;
       const { pages, pageTextHints, pagePdfGroups } = await prepareScanFiles(originals);
+      scanMetrics.pages = pages.length;
       const imagesBase64 = [];
       for (const page of pages) imagesBase64.push(await scanPageBase64(page));
 
+      phase = "SCAN_API";
       toast.loading("Розпізнавання сторінок · " + pages.length, { id: toastId });
       const { data, error } = await supabase.functions.invoke(
         "scan-work-order",
@@ -642,10 +660,14 @@ const AddressListPage = () => {
       if (error) {
         const details = typeof error.context?.json === "function"
           ? await error.context.json().catch(() => null) : null;
+        scanMetrics.status = error.context?.status;
+        if (/^[A-Z_]{3,55}$/.test(details?.code)) phase = details.code;
         const message = details?.error || error.message || "Помилка зв’язку з сервером";
         const unmatchedPage = /^Сторінка (\d+):/.exec(message);
         const source = unmatchedPage ? pages[Number(unmatchedPage[1]) - 1] : null;
         if (source) {
+          scanMetrics.page = Number(unmatchedPage[1]);
+          failed();
           setScanProblem({ message, source });
           toast.dismiss(toastId);
           return;
@@ -654,8 +676,10 @@ const AddressListPage = () => {
       }
       if (!data || data.error) throw new Error(data?.error || "Сканер повернув порожню відповідь.");
 
+      phase = "NORMALIZE";
       const translation = scanTranslation(data);
       const review = scanImportReview(data, translation.needsReview, workTypeTemplates);
+      review.rows = await applyNameRules(supabase, review.rows, data.evidence);
       const structured = Array.isArray(data.instructions) && data.instructions.length > 0;
       const generalInstructions = structured ? review.generalInstructions : translation.text;
       if (!structured) review.unresolved.push(...translation.unassigned.map(text => ({ text })));
@@ -688,7 +712,7 @@ const AddressListPage = () => {
         },
         originals,
         sourcePages: pages,
-        importId: crypto.randomUUID(),
+        importId: scanId,
         orderNumber: (data.work_order_number || "").trim().toUpperCase(),
         sourceAddress: (data.address || "").trim().toLowerCase(),
         dateEnd: data.date_end && data.date_end !== data.date ? data.date_end : "",
@@ -696,10 +720,12 @@ const AddressListPage = () => {
         recognizedLaborTotal: data.validation?.calculated_labor_total,
       };
       setValues((current) => applyScanResult(current, result));
+      recordScan(scanId, () => scanReport(data, review, translation.needsReview,
+        data.builder_name && !matchedBuilder, data.store_name && !matchedStore));
 
       toast.success("Документи проаналізовано.", { id: toastId });
     } catch (error) {
-      console.error("Full Scanning error:", error);
+      failed();
       setScanProblem({ message: error.message || "Не вдалося обробити документи." });
       toast.dismiss(toastId);
     } finally {
@@ -731,7 +757,7 @@ const AddressListPage = () => {
       setFieldValue("additional_photo_url", filePath);
 
       toast.success("Additional photo uploaded!", { id: toastId });
-    } catch (error) {
+    } catch {
       toast.error("Upload failed", { id: toastId });
     }
   };
@@ -1430,7 +1456,7 @@ const AddressListPage = () => {
                               ...current,
                               scan_confirmed: false,
                               pending_work_types: current.pending_work_types.map((item, i) =>
-                                i === index ? { ...item, [field]: value } : item),
+                                i === index ? { ...item, [field]: value, ...(["name", "excluded"].includes(field) ? { teachName: false } : {}) } : item),
                             }));
                             return (
                               <li key={index}>
@@ -1461,6 +1487,9 @@ const AddressListPage = () => {
                                     placeholder={row.needsNameReview && !row.scanName ? "Вкажіть, що потрібно зробити" : undefined}
                                     disabled={row.excluded} className={styles.formInput}
                                     onChange={(event) => updateRow("name", event.target.value)} />
+                                  {row.originalName !== undefined && row.name === row.scanName && (
+                                    <small className={styles.scanRowEvidence}>За підтвердженим прикладом · AI пропонував «{row.originalName}»</small>
+                                  )}
                                   {row.scanSourceName && row.scanSourceName !== row.name && (
                                     <small className={styles.scanRowEvidence}>З ордера · {row.scanSourceName}</small>
                                   )}
@@ -1479,6 +1508,13 @@ const AddressListPage = () => {
                                   />
                                   <ErrorMessage name={rowPath + ".amountEdit"} component="span" className={styles.errorMessage} />
                                 </label>
+                                {nameSuggestion(row) && (
+                                  <label className={styles.learnName}>
+                                    <input type="checkbox" checked={Boolean(row.teachName)}
+                                      onChange={event => updateRow("teachName", event.target.checked)} />
+                                    Запропонувати цю назву для наступних сканів
+                                  </label>
+                                )}
                                 {(sourceFile || row.description || row.notes || source?.raw_text || !row.excluded) && (
                                   <div className={styles.scanRowDetails}>
                                     {sourceFile && (

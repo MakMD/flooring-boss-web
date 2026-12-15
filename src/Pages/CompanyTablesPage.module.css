@@ -97,17 +97,6 @@
   border-radius: var(--border-radius-md);
 }
 
-.saveButton {
-  grid-column: 1 / -1; /* Кнопка займає всю ширину */
-  padding: 12px;
-  background-color: var(--color-primary);
-  color: white;
-  border: none;
-  border-radius: var(--border-radius-md);
-  font-size: 1rem;
-  font-weight: 500;
-}
-
 .tableList {
   display: grid;
   gap: 20px;
