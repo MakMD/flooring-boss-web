@@ -22,3 +22,45 @@ button {
   font-family: var(--font-main);
   cursor: pointer;
 }
+
+/* Keep shared feedback low-specificity so module states take precedence. */
+@keyframes fb-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media screen {
+  :where(button, a, summary, input, select, textarea, [role="button"]) {
+    transition: var(--control-transition);
+  }
+
+  :where(button, a, summary, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-primary-hover);
+    outline-offset: 2px;
+  }
+
+  :where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]),
+         textarea, select):focus:not([aria-invalid="true"]) {
+    box-shadow: var(--focus-halo);
+  }
+
+  :where(button:enabled, summary):active {
+    transition-duration: 70ms;
+    filter: brightness(.94);
+  }
+
+  :where(dialog[open])::backdrop {
+    background-color: rgb(20 18 14 / 36%);
+    animation: var(--panel-entry);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --panel-entry: none; }
+  *, *::before, *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

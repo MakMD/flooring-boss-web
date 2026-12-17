@@ -1,6 +1,6 @@
 .workerCalendar {
   --gold: #a36b06;
-  --selected: #b77a09;
+  --selected: var(--calendar-gold);
   max-width: 760px;
   margin: auto;
   padding: 0 clamp(12px, 4vw, 24px) 22px;
@@ -58,7 +58,7 @@
 .toggle[data-active=true], .toggle[aria-expanded=true] { color: var(--gold); }
 .viewModes { border-radius: 10px; background: var(--color-background); }
 .viewModes button { width: clamp(83px,23vw,114px); min-height: 40px; border-radius: 10px; }
-.viewModes button[aria-pressed=true], .weekStrip button[aria-pressed=true] { background: var(--selected); color: white; font-weight: 700; }
+.viewModes button[aria-pressed=true], .weekStrip button[aria-pressed=true] { background: var(--selected); box-shadow: var(--shadow-selected); color: white; font-weight: 700; }
 .heading { margin: 18px 0 6px; font: 800 clamp(22px,6vw,28px)/1.25 var(--font-heading); }
 .dayHeader { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px; margin: 20px 0 0; color: var(--gold); font-size: .83rem; }
 .dayHeader h2 { margin: 0; font-size: 1rem; }
@@ -221,3 +221,15 @@
 
 
 @media (max-width: 400px) { .filters { grid-template-columns: minmax(0,1fr); } }
+
+.card { transition: background-color 150ms ease; }
+.dateNavigation button, .periodActions > button { border-radius: 10px; }
+.arrow { transition: color 150ms ease; }
+@media (hover: hover) and (pointer: fine) {
+  .weekStrip button:not([aria-pressed=true]):hover,
+  .viewModes button:not([aria-pressed=true]):hover,
+  .dateNavigation button:hover, .periodActions > button:hover,
+  .card:hover { background-color: var(--gold-wash); }
+  .card:hover .arrow { color: var(--gold); }
+}
+.card:has(.cardButton:active) { background-color: var(--gold-wash); }

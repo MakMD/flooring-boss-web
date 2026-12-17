@@ -20,6 +20,7 @@
 }
 .listContainer { composes: cardsList from "./StoreInvoicesListPage.module.css"; }
 .listItem {
+  transition: var(--control-transition);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -100,6 +101,7 @@
   box-shadow: var(--shadow-md);
   overflow: hidden;
 }
+.modalContent[open] { animation: var(--panel-entry); box-shadow: var(--shadow-dialog); }
 .modalContent[open], .editorForm { display: flex; flex-direction: column; min-height: 0; }
 .modalContent::backdrop, .lightboxOverlay::backdrop { background: #0009; }
 .modalHeader, .modalFooter {
@@ -204,4 +206,8 @@
   .pageContainer { padding-block: 8px; }
   .modalHeader, .modalFooter, .formGroup, .previewBody { padding-inline: 12px; }
   .actionsCell { padding-right: 5px; }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .listItem:hover { border-color: var(--gold-edge); box-shadow: var(--shadow-md); }
 }

@@ -13,7 +13,7 @@
   border-radius: var(--border-radius-lg);
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-sm);
-  transition: all 0.2s ease-out;
+  transition: var(--control-transition);
   cursor: pointer;
   display: flex;
   justify-content: space-between;
@@ -23,9 +23,8 @@
 
 /* ОНОВЛЕНИЙ :hover */
 .companyItem:not(.editing):hover {
-  transform: translateY(-5px);
   box-shadow: var(--shadow-md);
-  border-color: var(--color-primary);
+  border-color: var(--gold-edge);
 }
 
 .companyItem.editing {

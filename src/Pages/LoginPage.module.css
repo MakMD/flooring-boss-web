@@ -21,3 +21,19 @@
   font-size: 0.85rem;
   font-weight: 500;
 }
+
+.authPage {
+  box-sizing: border-box;
+  padding: 12px;
+  background-image: radial-gradient(ellipse at 50% 6%, var(--gold-wash), transparent 66%);
+}
+
+.authPage > div {
+  animation: var(--panel-entry);
+  border-top: 3px solid var(--color-primary);
+}
+
+.submit:enabled { box-shadow: var(--shadow-selected); }
+@media (hover: hover) and (pointer: fine) {
+  .submit:enabled:hover { box-shadow: var(--shadow-md); }
+}

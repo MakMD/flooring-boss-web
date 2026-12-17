@@ -8,7 +8,7 @@
   --color-success: #28a745;
 
   /* --- ФОН ТА ПОВЕРХНІ --- */
-  --color-background: #f5f5f5; /* Загальний фон сторінок */
+  --color-background: #f6f6f4; /* Загальний фон сторінок */
   --color-surface: #ffffff; /* Фон карток */
   --color-border: #e0e0e0; /* Рамки карток та інпутів */
 
@@ -18,8 +18,19 @@
   --color-text-light: #ffffff;
 
   /* --- ТІНІ ТА ЗАОКРУГЛЕННЯ --- */
-  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.04);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
+  --shadow-sm: 0 1px 2px #35291008, 0 3px 9px #35291009;
+  --shadow-md: 0 2px 4px #35291008, 0 8px 24px #35291010;
+  --shadow-floating: 0 2px 5px #241b0c0a, 0 10px 32px #241b0c1a;
+  --shadow-dialog: 0 4px 12px #100c0614, 0 18px 56px #100c0633;
+  --color-surface-accent: #f6f4ef;
+  --calendar-gold: #996506;
+  --shadow-selected: inset 0 1px 0 #ffffff30, 0 2px 5px #71490426;
+  --gold-wash: rgb(207 168 92 / 11%);
+  --gold-edge: color-mix(in srgb, var(--color-primary) 58%, var(--color-border));
+  --focus-halo: 0 0 0 3px rgb(207 168 92 / 21%);
+  --control-transition: background-color 150ms ease, border-color 150ms ease,
+    color 150ms ease, box-shadow 160ms ease;
+  --panel-entry: fb-reveal 160ms ease-out;
   --border-radius-sm: 4px;
   --border-radius-md: 8px;
   --border-radius-lg: 12px;
@@ -30,6 +41,11 @@
 
 /* --- ТЕМНА ТЕМА --- */
 :root[data-theme="dark"] {
+  --shadow-sm: 0 1px 3px #0003, 0 3px 10px #0002;
+  --shadow-md: 0 2px 5px #0003, 0 8px 24px #0003;
+  --shadow-floating: 0 2px 6px #0003, 0 10px 32px #0005;
+  --shadow-dialog: 0 4px 12px #0004, 0 18px 56px #0007;
+  --color-surface-accent: #252421;
   --color-background: #121212;
   --color-surface: #1a1a1a;
   --color-border: #333333;

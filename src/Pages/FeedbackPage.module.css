@@ -62,3 +62,10 @@ form.card img { max-height: 210px; object-fit: contain; }
 .page [role="alert"] { color: var(--color-danger); }
 
 .page button[aria-pressed="true"] { background: var(--color-primary); color: #211c13; border-color: transparent; }
+
+@media (hover: hover) and (pointer: fine) {
+  .page button:enabled:hover, .actions a:hover {
+    border-color: var(--gold-edge);
+    box-shadow: var(--shadow-sm);
+  }
+}

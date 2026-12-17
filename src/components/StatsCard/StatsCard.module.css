@@ -8,11 +8,10 @@
   flex-direction: column;
   gap: 16px;
   box-shadow: var(--shadow-sm);
-  transition: all 0.2s ease-out;
+  transition: var(--control-transition);
 }
 
 .cardContainer.clickable:hover {
-  transform: translateY(-4px);
   box-shadow: var(--shadow-md);
   border-color: var(--color-primary);
   cursor: pointer;

@@ -47,8 +47,11 @@
 .today .scrollControls span { background: #ffffff55; color: #49350f; }
 .scrollControls button:disabled { cursor: default; opacity: .35; }
 .card { min-width: 0; padding: 12px; border: 1px solid var(--color-border); border-left: 4px solid #d2a340; border-radius: 8px; background: var(--color-surface); color: var(--color-text-primary); text-decoration: none; display: flex; flex-direction: column; gap: 5px; transition: box-shadow .15s, border-color .15s; }
-.card { border-radius: 11px; box-shadow: 0 2px 5px #00000008; }
-.card:hover { box-shadow: 0 3px 10px #00000016; border-color: #b89450; }
+.card { border-radius: 11px; box-shadow: var(--shadow-sm); }
+@media (hover: hover) and (pointer: fine) {
+  .card:hover { box-shadow: var(--shadow-md); border-color: var(--gold-edge); }
+  .cardLink:hover { background-color: var(--gold-wash); }
+}
 .cardAddress { font-size: .94rem; line-height: 1.35; overflow-wrap: anywhere; }
 .city { font-size: .78rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .cardMeta, .store, .notes { font-size: .78rem; color: var(--color-text-secondary); line-height: 1.4; overflow-wrap: anywhere; }
@@ -208,7 +211,7 @@
  .navbar .projectTabs button { padding-inline: 6px; font-size: 12px; }
  .navbar .projectTabs svg { display: none; }
  .navbar .searchContainer { display: none; }
- .navbar .searchContainer.searchOpen { display: flex; position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 3; min-height: 48px; box-shadow: 0 5px 18px #0003; border: 1px solid var(--color-border); }
+ .navbar .searchContainer.searchOpen { display: flex; position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 3; min-height: 48px; box-shadow: var(--shadow-floating); border: 1px solid var(--color-border); }
  .navbar .filterBar > .expandButton:not(.filterToggle) { display: none; }
  .navbar .mobileFiltersOpen > .expandButton:not(.filterToggle) { display: block; grid-row: 2; grid-column: 1 / -1; }
  .navbar .extraFilters.filtersOpen { grid-row: 3; }
@@ -225,7 +228,7 @@
  .navbar .filterBar { position: relative; grid-template-columns: 40px auto auto minmax(0, 1fr); }
  .navbar .searchToggle { display: inline-flex; align-items: center; justify-content: center; gap: 3px; grid-column: 1; grid-row: 1; padding: 8px; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-surface); color: var(--color-text-primary); cursor: pointer; }
  .navbar .searchContainer { display: none; }
- .navbar .searchContainer.searchOpen { display: flex; position: absolute; top: calc(100% + 6px); left: 0; width: min(560px, 100%); max-width: 100%; z-index: 3; min-height: 48px; box-shadow: 0 5px 18px #0003; border: 1px solid var(--color-border); }
+ .navbar .searchContainer.searchOpen { display: flex; position: absolute; top: calc(100% + 6px); left: 0; width: min(560px, 100%); max-width: 100%; z-index: 3; min-height: 48px; box-shadow: var(--shadow-floating); border: 1px solid var(--color-border); }
  .navbar .projectTabs { justify-self: end; }
 }
 .searchToggle[aria-expanded="true"] { outline: 2px solid var(--color-primary); outline-offset: -2px; }
@@ -240,7 +243,7 @@
  .navbar .filterToggle { order: 1; }
  .navbar .filterBar > .expandButton:not(.filterToggle) { order: 2; }
  .navbar .projectTabs { order: 3; }
- .navbar .extraFilters.filtersOpen { position: absolute; top: calc(100% + 10px); right: 0; width: min(620px, 80vw); z-index: 4; padding: 12px; border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-surface); box-shadow: 0 5px 18px #0003; }
+ .navbar .extraFilters.filtersOpen { position: absolute; top: calc(100% + 10px); right: 0; width: min(620px, 80vw); z-index: 4; padding: 12px; border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-surface); box-shadow: var(--shadow-floating); }
  .navbar .searchContainer.searchOpen { width: min(560px, 70vw); max-width: none; left: auto; right: 0; top: calc(100% + 10px); }
 }
 
@@ -262,7 +265,7 @@
 .edgeNext { position: absolute; right: 3px; top: calc(50% - 22px); width: 44px; height: 44px; z-index: 1; border: 1px solid var(--color-border); border-radius: 50%; background: var(--color-surface); color: var(--color-text-primary); cursor: pointer; box-shadow: 0 2px 6px #0002; }
 .scrollControls.allVisible { display: none; }
 .mobileCardPosition { display: none; }
-.previewDialog { box-sizing: border-box; position: fixed; margin: 0; width: min(440px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface); color: var(--color-text-primary); box-shadow: 0 12px 48px #0004; overflow: hidden; }
+.previewDialog { box-sizing: border-box; position: fixed; margin: 0; width: min(440px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface); color: var(--color-text-primary); box-shadow: var(--shadow-dialog); overflow: hidden; }
 .previewDialog[open] { display: flex; flex-direction: column; }
 .previewDialog::backdrop { background: #00000020; }
 .previewHeader { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--color-border); flex-shrink: 0; }
@@ -1162,7 +1165,7 @@
   .navbar .projectTabs { grid-area: tabs; display: flex; gap: 6px; width: 100%; }
   .navbar .projectTabs button { border: 1px solid var(--color-border); border-radius: 10px; font-size: .88rem; }
   .navbar .projectTabs button:not([aria-pressed]) { order: 2; flex: 0 0 22%; }
-  .calendarContainer .navbar button[aria-pressed=true] { color: white; background: #b77a09; border-color: #b77a09; font-weight: 700; }
+  .calendarContainer .navbar button[aria-pressed=true] { color: white; background: var(--calendar-gold); border-color: var(--calendar-gold); box-shadow: var(--shadow-selected); font-weight: 700; }
   .navbar .searchActive { color: var(--gold); }
   .navbar .searchContainer.searchOpen, .navbar .extraFilters.filtersOpen, .navbar .mobileFiltersOpen > .expandButton:not(.filterToggle) {
     position: static; grid-column: 1/-1; grid-row: auto; width: auto; max-width: none;
@@ -1210,7 +1213,7 @@
   .mobileNav {
     position: fixed; inset-inline: 12px; bottom: max(10px,env(safe-area-inset-bottom)); z-index: 15;
     display: flex; background: var(--color-surface); padding: 12px 4px; border-radius: 16px;
-    border: 1px solid var(--color-border); box-shadow: 0 4px 16px #0002;
+    border: 1px solid var(--color-border); box-shadow: var(--shadow-floating);
   }
   .mobileNav :is(a,button) { flex: 1; min-height: 54px; display: grid; justify-items: center; align-content: center; gap: 4px; font: 600 clamp(14px,3.8vw,16px)/1.2 var(--font-heading); text-decoration: none; color: inherit; border: none; padding: 0; background: none; }
   .mobileNav button + button { border-left: 1px solid var(--color-border); }
@@ -1230,4 +1233,11 @@
   .mobileStack .inlineAddress { grid-column: 1 / -1; margin: 8px 0; border-color: var(--color-primary); }
   .mobileNav svg { font-size: 28px; }
   .calendarContainer :is(button, input, select, textarea, a) { scroll-margin-bottom: calc(104px + env(safe-area-inset-bottom)); }
+}
+
+@media screen {
+  .quickAssignmentDialog[open], .previewDialog[open], .inlineAddress, .mobilePeople {
+    animation: var(--panel-entry);
+  }
+  .mobileNav button:active, .mobileWeek button:active { box-shadow: inset 0 0 0 30px #0000000a; }
 }

@@ -108,13 +108,12 @@
   border-radius: var(--border-radius-lg);
   padding: 20px;
   cursor: pointer;
-  transition: all 0.2s ease-out;
+  transition: var(--control-transition);
   position: relative;
 }
 .tableItem:hover {
-  transform: translateY(-4px);
   box-shadow: var(--shadow-md);
-  border-color: var(--color-primary);
+  border-color: var(--gold-edge);
 }
 .tableItem h3,
 .tableItem p {

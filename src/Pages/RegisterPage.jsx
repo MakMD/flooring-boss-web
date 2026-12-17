@@ -46,6 +46,7 @@ const RegisterPage = () => {
 
   return (
     <div
+      className={styles.authPage}
       lang="uk"
       style={{
         display: "flex",
@@ -179,6 +180,7 @@ const RegisterPage = () => {
           </div>
 
           <button
+            className={styles.submit}
             type="submit"
             disabled={loading}
             style={{

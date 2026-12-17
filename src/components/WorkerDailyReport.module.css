@@ -409,3 +409,12 @@
 }
 
 .saveConfirmation svg { color: var(--color-success); }
+
+.fields .fileLabel, .save { transition: var(--control-transition); }
+.save:enabled { box-shadow: var(--shadow-selected); }
+.saveConfirmation { animation: var(--panel-entry); }
+.panel summary::after { transition: transform 160ms ease; }
+@media (hover: hover) and (pointer: fine) {
+  .fields .fileLabel:hover { background: color-mix(in srgb, var(--color-primary) 40%, var(--color-surface)); }
+  .save:enabled:hover { box-shadow: var(--shadow-md); border-color: var(--color-primary-hover); }
+}

@@ -125,11 +125,31 @@
 
 @media (max-width: 530px) {
   .cardsList { gap: 8px; padding: 8px; }
-  .card { grid-template-columns: minmax(0, 1fr); }
+  .profileLink { grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 10px 6px 10px 10px; }
+  .chevronIcon { display: none; }
+  .personDetails { min-width: 0; }
   .headerBadges {
-    justify-content: space-between;
-    padding: 2px 12px 6px;
+    flex-direction: column;
+    gap: 0;
+    padding: 6px 6px 0 0;
     border-inline-start: 0;
-    border-top: 1px solid var(--color-border);
   }
+  .viewAsButton {
+    box-sizing: border-box;
+    padding: 0 6px;
+    border: 0;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-size: .78rem;
+    font-weight: 500;
+  }
+  .viewAsButton:hover, .viewAsButton:focus-visible {
+    color: var(--color-text-primary);
+    text-decoration: underline;
+  }
+}
+
+.card { transition: var(--control-transition); }
+@media (hover: hover) and (pointer: fine) {
+  .card:hover { border-color: var(--gold-edge); box-shadow: var(--shadow-md); }
 }

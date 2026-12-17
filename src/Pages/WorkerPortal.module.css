@@ -184,6 +184,7 @@
 }
 
 .detailHeader {
+  box-shadow: var(--shadow-sm);
   margin-bottom: 14px;
   padding: clamp(12px, 2.5vw, 20px);
   border: 1px solid var(--color-border);
@@ -276,7 +277,7 @@
 .textarea:focus {
   outline: none;
   border-color: #b02a48;
-  box-shadow: 0 0 0 2px rgba(176, 42, 72, 0.2);
+  box-shadow: var(--focus-halo);
 }
 
 .textarea {
@@ -1016,6 +1017,7 @@ details[open] > .referenceSummary > svg:last-child {
 }
 
 .workTimeAction {
+  box-shadow: var(--shadow-sm);
   min-height: 56px;
   padding: 8px 16px;
   border: 1px solid var(--color-primary-hover);
@@ -1338,7 +1340,7 @@ details[open] > .referenceSummary > svg:last-child {
     inset-inline: 12px;
     bottom: max(10px, env(safe-area-inset-bottom));
     border-radius: 16px;
-    box-shadow: 0 4px 16px #0002;
+    box-shadow: var(--shadow-floating);
     border: 1px solid var(--color-border);
   }
   .portalFooter .bottomNav { padding: 12px 4px; border-radius: inherit; }
@@ -1347,3 +1349,11 @@ details[open] > .referenceSummary > svg:last-child {
   .portalContainer:has(.reportActions:not(:empty)) > .contentArea { padding-bottom: calc(200px + env(safe-area-inset-bottom, 0px)); }
   .portalFooter .reportActions { border: 0; }
 }
+
+@media (hover: hover) and (pointer: fine) {
+  .workTimeAction:enabled:hover { box-shadow: var(--shadow-md); }
+  .portalFooter .navItem:hover,
+  .history article > button:hover { background-color: var(--gold-wash); }
+}
+.portalFooter .navItem:active { background-color: var(--gold-wash); }
+.referenceSummary > svg:last-child, .builderToggle::after { transition: transform 160ms ease; }

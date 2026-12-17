@@ -126,3 +126,6 @@
   .cardHeader, .cardContent, .panelHeader { padding-inline: 10px; }
   .cardHeader { min-height: 56px; gap: 8px; }
 }
+
+.cardHeader .chevron { transition: transform 160ms ease; }
+.sectionPanel { animation: var(--panel-entry); }

@@ -9,34 +9,19 @@
   padding: 12px 0;
   margin-bottom: var(--layout-header-gap, 20px);
 
-  background-color: rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.07);
-
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-md);
   padding-inline: var(--layout-gutter, 16px);
 }
 
-[data-theme="dark"] .header {
-  background-color: rgba(31, 41, 55, 0.75);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
-}
-
 .header.workerHeader {
-  background-color: var(--color-surface);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  box-shadow: var(--shadow-sm);
 }
 
 .logoLink {
   display: flex;
   align-items: center;
-  transition: transform 0.2s ease;
   z-index: 101;
-}
-
-.logoLink:hover {
-  transform: scale(1.03);
 }
 
 .logo {
@@ -69,10 +54,10 @@
 
 .navLink:hover {
   color: var(--color-text-primary);
-  background-color: rgba(0, 0, 0, 0.05);
+  background-color: var(--gold-wash);
 }
 
-.activeLink {
+.navLink.activeLink {
   color: var(--color-text-primary);
   background-color: rgba(207, 168, 92, 0.22);
   font-weight: 600;
@@ -209,6 +194,7 @@
 }
 
 .notifDropdown {
+  animation: var(--panel-entry);
   position: absolute;
   top: 120%;
   right: 0;
@@ -216,7 +202,7 @@
   background-color: #ffffff;
   border: 1px solid var(--color-border);
   border-radius: 8px;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-floating);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -226,7 +212,7 @@
 [data-theme="dark"] .notifDropdown {
   background-color: #1f2937;
   border-color: #374151;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-floating);
 }
 
 .notifHeader {
@@ -357,8 +343,6 @@
   .header {
     margin: 0;
     padding: 8px var(--layout-gutter, 16px);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
   }
 
   .desktopOnly {
@@ -386,11 +370,13 @@
     overscroll-behavior-y: contain;
     visibility: hidden;
     transform: translateX(100%);
+    transition: transform 180ms ease-out, visibility 0s linear 180ms;
   }
 
   .navMobileOpen {
     visibility: visible;
     transform: translateX(0);
+    transition-delay: 0s;
     box-shadow: -8px 0 28px rgb(0 0 0 / 18%);
   }
 
@@ -512,6 +498,7 @@
   }
 
   .overlay {
+    animation: var(--panel-entry);
     display: block;
     position: fixed;
     inset: 0;

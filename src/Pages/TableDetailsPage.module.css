@@ -198,3 +198,11 @@
     border-top: 2px solid var(--color-border);
   }
 }
+
+@media screen {
+  .invoiceTable tbody tr { transition: background-color 140ms ease; }
+  .invoiceTable tbody tr:focus-within { background-color: var(--gold-wash); }
+}
+@media screen and (hover: hover) and (pointer: fine) {
+  .invoiceTable tbody tr:hover { background-color: var(--gold-wash); }
+}

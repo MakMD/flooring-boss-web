@@ -10,7 +10,7 @@
 .mobileLayout {
   width: 100%;
   max-width: 1400px;
-  background-color: #f5f5f5;
+  background-color: var(--color-background);
   border-radius: 8px;
   display: flex;
   flex-direction: column;
@@ -21,7 +21,7 @@
   justify-content: space-between;
   align-items: center;
   padding: 16px 20px;
-  background-color: #ffffff;
+  background-color: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
   border-radius: 8px 8px 0 0;
   gap: 16px;
@@ -44,7 +44,7 @@
 }
 
 .detailCard {
-  background-color: #ffffff;
+  background-color: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 8px;
   display: flex;
@@ -111,10 +111,10 @@
 }
 
 .invoiceTable th {
-  background-color: #f5f5f5;
+  background-color: var(--color-background);
   font-weight: 600;
   font-size: 0.85rem;
-  color: #555555;
+  color: var(--color-text-secondary);
   text-transform: uppercase;
 }
 
@@ -133,31 +133,31 @@
 
 /* Екранний підсумок */
 .totalRow td {
-  background-color: #fcfcfc;
+  background-color: var(--color-surface);
   border-top: 1px solid var(--color-border);
   font-size: 1.05rem;
 }
 
 .finalTotalRow td {
-  background-color: #f5f5f5;
-  border-top: 2px solid #222;
+  background-color: var(--color-background);
+  border-top: 2px solid var(--gold-edge);
   font-size: 1.2rem;
 }
 
 .totalLabel {
   text-align: right !important;
   font-weight: 700;
-  color: #555555;
+  color: var(--color-text-secondary);
 }
 
 .totalValue {
   font-weight: 700;
-  color: #222222;
+  color: var(--color-text-primary);
 }
 
 .finalTotalRow .totalLabel,
 .finalTotalRow .totalValue {
-  color: #222222;
+  color: var(--color-text-primary);
 }
 
 
@@ -260,4 +260,12 @@
   .emptyCell {
     display: none !important;
   }
+}
+
+@media screen {
+  .invoiceTable tbody tr { transition: background-color 140ms ease; }
+  .invoiceTable tbody tr:focus-within { background-color: var(--gold-wash); }
+}
+@media screen and (hover: hover) and (pointer: fine) {
+  .invoiceTable tbody tr:hover { background-color: var(--gold-wash); }
 }
