@@ -1,8 +1,9 @@
+import { canRemember, rememberNotes, suggestNotes, forgetNotes } from "../utils/scanNoteMemory.js";
 import { applyNameRules, nameSuggestion, suggestNames } from "../utils/scanLearning.js";
 import { recordScan, scanReport, savedReport } from "../utils/diagnostics.js";
 import { scanTranslation } from "../utils/scanTranslation.js";
 import ScanDocumentDetails from "../components/ScanDocumentDetails.jsx";
-import { stripWorkPrices } from "../utils/workerInstructions.js";
+import { workerTaskInstructions } from "../utils/workerInstructions.js";
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
@@ -10,7 +11,7 @@ import { supabase } from "../supabaseClient";
 import { useAdminLists } from "../hooks/useAdminLists";
 import { useAlbertaDay } from "../hooks/useAlbertaDay.js";
 import { calendarDate } from "../utils/calendarView.js";
-import { hasCrew } from "../utils/workAssignments.js";
+import { loadProjectWindow, mergeProjects, projectCoverage } from "../utils/projectWindow.js";
 import SkeletonLoader from "../components/SkeletonLoader/SkeletonLoader";
 import EmptyState from "../components/EmptyState/EmptyState";
 import {
@@ -32,10 +33,8 @@ import toast from "react-hot-toast";
 import {
   format,
   addDays,
-  parseISO,
-  startOfWeek,
-  endOfWeek,
 } from "date-fns";
+import { groupProjects, applyProjectDate } from "../utils/projectGroups.js";
 import { Formik, Form, Field, ErrorMessage } from "formik";
 import * as Yup from "yup";
 import { prepareScanFiles, scanFileAccept, scanOriginalExtension, scanPageBase64 } from "../utils/scanFiles.js";
@@ -45,7 +44,7 @@ import { pickupFieldsForCreate } from "../utils/servicePickup.js";
 
 const PAGE_SIZE = 40;
 const crewEnabled = import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true";
-const projectWorkFields = crewEnabled ? "person_id, work_assignments(person_id, status)" : "person_id";
+const projectWorkFields = crewEnabled ? "person_id, status, work_assignments(status)" : "person_id, status";
 
 const formatScanCurrency = new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD" });
 
@@ -167,9 +166,11 @@ const AddressListPage = () => {
   });
   const restore = useRef(true);
   const queryVersion = useRef(0);
+  const pinnedIds = useRef(new Set());
 
   const [addresses, setAddresses] = useState([]);
   const [addressesLoading, setAddressesLoading] = useState(true);
+  const [projectsUnavailable, setProjectsUnavailable] = useState(false);
 
   useEffect(() => {
     window.dispatchEvent(new Event("assignments:refresh"));
@@ -193,7 +194,7 @@ const AddressListPage = () => {
     savedView.dateFilter ?? location.state?.dateFilter ?? "all",
   );
   const selectedDateOffset = { yesterday: -1, today: 0, tomorrow: 1 }[dateFilter];
-  const filterDate = selectedDateOffset === undefined ? null : format(addDays(calendarDate(today), selectedDateOffset), "yyyy-MM-dd");
+  const filterDate = dateFilter === "undated" ? "undated" : selectedDateOffset === undefined ? null : format(addDays(calendarDate(today), selectedDateOffset), "yyyy-MM-dd");
   const [statusFilter, setStatusFilter] = useState(
     savedView.statusFilter ?? location.state?.statusFilter ?? "all",
   );
@@ -211,8 +212,14 @@ const AddressListPage = () => {
   const [scanSource, setScanSource] = useState(null);
   const scanSourceDialog = useRef(null);
   const [selectedFilesToScan, setSelectedFilesToScan] = useState([]);
+  const [approvedFiles, setApprovedFiles] = useState(null);
+  useEffect(() => setApprovedFiles(null), [selectedFilesToScan]);
+  const scanApproved = approvedFiles === selectedFilesToScan && selectedFilesToScan.length > 0;
+  const scanInFlight = useRef(false);
   const uploadedScanFiles = useRef(new WeakMap());
   const attemptedScanImport = useRef(null);
+  const extraUpload = useRef(false);
+  const [uploadingExtra, setUploadingExtra] = useState(false);
   const savingProject = useRef(false);
   const [isSavingProject, setIsSavingProject] = useState(false);
   const [scanSaveError, setScanSaveError] = useState(null);
@@ -243,70 +250,58 @@ const AddressListPage = () => {
     async (pageNumber = 1, reset = false) => {
       setAddressesLoading(true);
       const version = ++queryVersion.current;
-      const from = reset ? 0 : (pageNumber - 1) * PAGE_SIZE;
-      const to = pageNumber * PAGE_SIZE - 1;
-
-      const fields = ["*", "builders(name)", "stores(name)", "work_types(" + projectWorkFields + ")"];
+      const fields = ["id,address,date,status,project_type,work_order_number,service_time",
+        "builders(name)", "work_types(" + projectWorkFields + ")"];
+      if (projectTab === "Service") fields.push("notes");
       if (productFilter !== "all") fields.push("work_orders!inner(product_id)");
 
-      let query = supabase
-        .from("addresses")
-        .select(fields.join(", "), { count: "exact" })
-        .eq("is_deleted", false)
-        .eq("project_type", projectTab)
-        .order("date", { ascending: false, nullsLast: true })
-        .order("id");
+      const read = (date, from, to) => {
+        let query = supabase
+          .from("addresses")
+          .select(fields.join(", "))
+          .eq("is_deleted", false)
+          .eq("project_type", projectTab)
+          .order("date", { ascending: false, nullsFirst: false })
+          .order("id");
 
-      if (debouncedSearch) {
-        query = query.or(
-          `address.ilike.%${debouncedSearch}%,work_order_number.ilike.%${debouncedSearch}%`,
-        );
-      }
-
-      if (statusFilter !== "all") query = query.eq("status", statusFilter);
-      if (builderFilter !== "all")
-        query = query.eq("builder_id", builderFilter);
-      if (storeFilter !== "all") query = query.eq("store_id", storeFilter);
-
-      if (filterDate) query = query.eq("date", filterDate);
-      if (productFilter !== "all") query = query.eq("work_orders.product_id", productFilter);
-
-      // Restore in ordinary page-sized requests, respecting the server row cap.
-      let data = [], error = null, count = null;
-      for (let offset = from; offset <= to; offset += PAGE_SIZE) {
-        const result = await query.range(offset, Math.min(to, offset + PAGE_SIZE - 1));
-        if (version !== queryVersion.current) return;
-        error = result.error;
-        count = result.count;
-        if (error) break;
-        data.push(...(result.data || []));
-        if ((result.data || []).length < PAGE_SIZE) break;
-      }
-
-      if (version !== queryVersion.current) return;
-      if (error) {
-        toast.error(`Error: ${error.message}`);
-      } else {
-        setPage(pageNumber);
-        if (reset) setAddresses(data);
-        else {
-          setAddresses((prev) => {
-            const existingIds = new Set(prev.map((i) => i.id));
-            const filteredNew = data.filter((i) => !existingIds.has(i.id));
-            return [...prev, ...filteredNew];
-          });
+        if (debouncedSearch) {
+          query = query.or(
+            `address.ilike.%${debouncedSearch}%,work_order_number.ilike.%${debouncedSearch}%`,
+          );
         }
 
-        setHasMore(
-          count !== null
-            ? from + (data?.length || 0) < count
-            : (data?.length || 0) === PAGE_SIZE,
-        );
+        if (statusFilter !== "all") query = query.eq("status", statusFilter);
+        if (builderFilter !== "all")
+          query = query.eq("builder_id", builderFilter);
+        if (storeFilter !== "all") query = query.eq("store_id", storeFilter);
+
+        query = applyProjectDate(query, date);
+        if (productFilter !== "all") query = query.eq("work_orders.product_id", productFilter);
+        return query.range(from, to);
+      };
+
+      const current = () => version === queryVersion.current;
+      try {
+        const result = await loadProjectWindow(read, {
+          page: pageNumber, size: PAGE_SIZE, reset, today, date: filterDate, current, pinnedIds: pinnedIds.current,
+        });
+        if (!result || !current()) return;
+        if (reset) pinnedIds.current = new Set(result.rows.filter(row => row.date === today).map(row => row.id));
+        setProjectsUnavailable(false);
+        setPage(result.page);
+        setAddresses(prev => reset ? result.rows : mergeProjects(prev, result.rows));
+        setHasMore(result.more);
+      } catch {
+        if (!current()) return;
+        if (reset) setProjectsUnavailable(true);
+        else toast.error("Не вдалося завантажити наступні проєкти. Повторіть спробу.");
+      } finally {
+        if (current()) setAddressesLoading(false);
       }
-      setAddressesLoading(false);
     },
     [
       debouncedSearch,
+      today,
       statusFilter,
       builderFilter,
       storeFilter,
@@ -358,7 +353,7 @@ const AddressListPage = () => {
   };
 
   const toggleAddForm = () => {
-    if (isScanning) return;
+    if (isScanning || savingProject.current || extraUpload.current) return;
     setScanProblem(null);
     if (isAddFormOpen) {
       setSelectedFilesToScan([]);
@@ -368,70 +363,21 @@ const AddressListPage = () => {
     setIsAddFormOpen(!isAddFormOpen);
   };
 
-  const groupedAddresses = useMemo(() => {
-    const todayList = [];
-    const tomorrowList = [];
-    const upcomingMap = {};
-    const pastMap = {};
-
-    const todayStr = today;
-    const tomorrowStr = format(addDays(calendarDate(today), 1), "yyyy-MM-dd");
-
-    addresses.forEach((item) => {
-      if (!item.date) return;
-
-      const itemDateStr = item.date.split("T")[0];
-      const dateOnly = parseISO(itemDateStr);
-      const todayDate = parseISO(todayStr);
-
-      if (itemDateStr === todayStr) {
-        todayList.push(item);
-      } else if (itemDateStr === tomorrowStr) {
-        tomorrowList.push(item);
-      } else if (dateOnly > parseISO(tomorrowStr)) {
-        const startChunk = startOfWeek(dateOnly, { weekStartsOn: 1 });
-        const endChunk = endOfWeek(dateOnly, { weekStartsOn: 1 });
-        const key = startChunk.getTime().toString();
-
-        if (!upcomingMap[key]) {
-          upcomingMap[key] = { start: startChunk, end: endChunk, items: [] };
-        }
-        upcomingMap[key].items.push(item);
-      } else if (dateOnly < todayDate) {
-        const startChunk = startOfWeek(dateOnly, { weekStartsOn: 1 });
-        const endChunk = endOfWeek(dateOnly, { weekStartsOn: 1 });
-        const key = startChunk.getTime().toString();
-
-        if (!pastMap[key]) {
-          pastMap[key] = { start: startChunk, end: endChunk, items: [] };
-        }
-        pastMap[key].items.push(item);
-      }
-    });
-
-    const formatDate = (d) => format(d, "MMM d");
-
-    const sortAndFormat = (map, isPast) =>
-      Object.values(map)
-        .sort((a, b) => (isPast ? b.start - a.start : a.start - b.start))
-        .map((chunk) => ({
-          label: `${formatDate(chunk.start)} - ${formatDate(chunk.end)}`,
-          items: chunk.items.sort((i1, i2) => {
-            const d1 = parseISO(i1.date.split("T")[0]);
-            const d2 = parseISO(i2.date.split("T")[0]);
-            return isPast ? d2 - d1 : d1 - d2;
-          }),
-        }));
-
-    return {
-      today: todayList,
-      tomorrow: tomorrowList,
-      upcoming: sortAndFormat(upcomingMap, false),
-      past: sortAndFormat(pastMap, true),
-    };
-  }, [addresses, today]);
+  const groupedAddresses = useMemo(() => groupProjects(addresses, today), [addresses, today]);
 
   const saveProjectToDatabase = async (values, resetForm) => {
+    // A lost RPC response can mean the project already exists. Never silently
+    // report subsequent edits as saved on an idempotent replay.
+    if (values.scan_import_id && attemptedScanImport.current?.id === values.scan_import_id) {
+      const { data: prior, error } = await supabase.from("addresses").select("id, address")
+        .eq("scan_import_id", values.scan_import_id).maybeSingle();
+      if (error) throw new Error("Не вдалося звірити попереднє збереження. Повторіть перевірку після відновлення зв’язку.");
+      if (prior) {
+        setCreatedProject({ id: prior.id, name: prior.address, recovered: true });
+        throw new Error("Попередній запит уже створив проєкт №" + prior.id +
+          ". Нові правки не записані. Звірте їх зі збереженим проєктом.");
+      }
+    }
     const documentDetails = values.scan_review?.documentDetails;
     if (values.scan_import_id) await verifyScannedProjectSchema(supabase, Boolean(documentDetails));
     const pickupFields = await pickupFieldsForCreate(supabase, values);
@@ -482,18 +428,13 @@ const AddressListPage = () => {
     const workRows = selectedWorks.map((row) => ({
       name: row.name.trim(),
       payment_amount: scannedRowAmount(row),
-      notes: stripWorkPrices(row.notes) || null,
+      notes: workerTaskInstructions(row.notes) || null,
       sq_ft: row.category === "labor" && row.sq_ft > 0 ? row.sq_ft : null,
       rate: row.category === "labor" ? row.rate : null,
     }));
-    if (values.scan_import_id) attemptedScanImport.current = values.scan_import_id;
+    if (values.scan_import_id) attemptedScanImport.current = { id: values.scan_import_id, order: newAddressObject.work_order_number };
 
-    const selectedNames = new Map(selectedWorks.map(row => [row.id, row.name.trim()]));
-    const snapshot = documentDetails ? {
-      ...documentDetails,
-      materials: documentDetails.materials.filter(item => !item.id || !selectedNames.has(item.id))
-        .map(item => ({ ...item, work_name: item.work_id ? selectedNames.get(item.work_id) : undefined })),
-    } : null;
+    const snapshot = documentDetails ?? null;
     const { data: newAddressData, error: addressError } = values.scan_import_id
       ? await supabase.rpc(snapshot ? "save_scanned_project_details" : "save_scanned_project", {
         p_import_id: values.scan_import_id,
@@ -511,9 +452,16 @@ const AddressListPage = () => {
     }
 
     if (values.scan_import_id) {
-      const learning = await suggestNames(supabase, values.scan_import_id, selectedWorks);
-      if (learning === "sent") toast.success("Назви надіслано на підтвердження.");
-      if (learning === "error") toast.error("Проєкт збережено, але приклади не вдалося надіслати.");
+      try {
+        const remembered = await rememberNotes(user.id, selectedWorks);
+        if (remembered > 0) toast.success("Збережено підказки в цьому браузері: " + remembered);
+        if (remembered < 0) toast.error("Проєкт збережено, але браузер не зберіг підказки.");
+        const learning = await suggestNames(supabase, values.scan_import_id, selectedWorks);
+        if (learning === "sent") toast.success("Назви надіслано на підтвердження.");
+        if (learning === "error") toast.error("Проєкт збережено, але приклади не вдалося надіслати.");
+      } catch {
+        toast.error("Проєкт збережено, але підказки оновити не вдалося.");
+      }
     }
     toast.success("Project created successfully!");
     setCreatedProject({ id: newAddressData.id, name: newAddressData.address || values.address });
@@ -525,7 +473,7 @@ const AddressListPage = () => {
   };
 
   const persistProject = async (values, resetForm) => {
-    if (savingProject.current) return;
+    if (savingProject.current || extraUpload.current) return;
     savingProject.current = true;
     setIsSavingProject(true);
     setScanSaveError(null);
@@ -533,6 +481,7 @@ const AddressListPage = () => {
       await saveProjectToDatabase(values, resetForm);
       if (values.scan_import_id) recordScan(values.scan_import_id, () => savedReport(values));
     } catch (error) {
+      setDuplicateWarning(null);
       const message = error.message || "Не вдалося зберегти проєкт.";
       if (values.scan_import_id) recordScan(values.scan_import_id, () => ({ kind: "save_failed", tags: ["SAVE"] }));
       if (values.scan_import_id) setScanSaveError({ id: values.scan_import_id, message });
@@ -544,13 +493,13 @@ const AddressListPage = () => {
   };
 
   const handleAddAddress = async (values, { setSubmitting, resetForm }) => {
-    if (isScanning || values.scan_review?.pendingRescan ||
+    if (isScanning || extraUpload.current || values.scan_review?.pendingRescan ||
         !sameScanFiles(values.scan_originals, selectedFilesToScan)) {
       setSubmitting(false);
       return;
     }
     const order = values.work_order_number?.trim();
-    if (order && (!values.scan_import_id || attemptedScanImport.current !== values.scan_import_id)) {
+    if (order && (!values.scan_import_id || attemptedScanImport.current?.id !== values.scan_import_id || attemptedScanImport.current?.order !== order)) {
       const { data: existingWo, error } = await supabase
         .from("addresses")
         .select("id, address, date")
@@ -624,16 +573,22 @@ const AddressListPage = () => {
   };
 
   const handleRunScan = async (setValues) => {
-    if (selectedFilesToScan.length === 0 || isScanning) return;
+    if (!scanApproved || isScanning || scanInFlight.current || extraUpload.current || savingProject.current) return;
+    if (navigator.onLine === false) {
+      setScanProblem({ message: "Немає мережі. Документи ще не надіслані." });
+      return;
+    }
 
     setScanProblem(null);
     const scanId = crypto.randomUUID();
     const started = Date.now();
     let phase = "PREPARE";
     const scanMetrics = {};
+    const conflictTags = [];
     const failed = () => recordScan(scanId, () => ({
-      kind: "failed", tags: [phase], metrics: { ...scanMetrics, ms: Date.now() - started },
+      kind: "failed", tags: [phase, ...conflictTags], metrics: { ...scanMetrics, ms: Date.now() - started },
     }));
+    scanInFlight.current = true;
     setIsScanning(true);
     const toastId = toast.loading(
       `Підготовка документів · ${selectedFilesToScan.length}`,
@@ -663,6 +618,12 @@ const AddressListPage = () => {
         scanMetrics.status = error.context?.status;
         if (/^[A-Z_]{3,55}$/.test(details?.code)) phase = details.code;
         const message = details?.error || error.message || "Помилка зв’язку з сервером";
+        if (phase === "HEADER_CONFLICT") {
+          const fields = [["адреса", "HEADER_ADDRESS"], ["магазин", "HEADER_STORE"],
+            ["білдер", "HEADER_BUILDER"], ["номер наряду", "HEADER_NUMBER"]];
+          const field = fields.find(([label]) => message.includes("не збігається " + label + "."));
+          if (field) conflictTags.push(field[1]);
+        }
         const unmatchedPage = /^Сторінка (\d+):/.exec(message);
         const source = unmatchedPage ? pages[Number(unmatchedPage[1]) - 1] : null;
         if (source) {
@@ -679,13 +640,16 @@ const AddressListPage = () => {
       phase = "NORMALIZE";
       const translation = scanTranslation(data);
       const review = scanImportReview(data, translation.needsReview, workTypeTemplates);
+      // Resolve notes on product lines before discarding the catalog rows.
+      review.rows = review.rows.filter(row => !["material", "accessory"].includes(row.category));
       review.rows = await applyNameRules(supabase, review.rows, data.evidence);
+      review.rows = await suggestNotes(user.id, review.rows);
       const structured = Array.isArray(data.instructions) && data.instructions.length > 0;
       const generalInstructions = structured ? review.generalInstructions : translation.text;
       if (!structured) review.unresolved.push(...translation.unassigned.map(text => ({ text })));
-      const { materials, otherTrades, unresolved, jobNumber, reference } = review;
-      if (materials.length || otherTrades.length || unresolved.length || jobNumber || reference || generalInstructions) {
-        review.documentDetails = { materials, otherTrades, unresolved, jobNumber, reference, scopedGeneral: structured };
+      const { otherTrades, unresolved, jobNumber, reference } = review;
+      if (otherTrades.length || unresolved.length || jobNumber || reference || generalInstructions) {
+        review.documentDetails = { materials: [], otherTrades, unresolved, jobNumber, reference, scopedGeneral: structured };
       }
       const matchedBuilder = matchScanParty(data.builder_name, builders);
       const matchedStore = matchScanParty(data.store_name, stores, "store");
@@ -729,6 +693,7 @@ const AddressListPage = () => {
       setScanProblem({ message: error.message || "Не вдалося обробити документи." });
       toast.dismiss(toastId);
     } finally {
+      scanInFlight.current = false;
       setIsScanning(false);
     }
   };
@@ -740,8 +705,10 @@ const AddressListPage = () => {
 
   const handleUploadAdditionalPhoto = async (event, setFieldValue) => {
     const file = event.target.files[0];
-    if (!file) return;
-
+    event.target.value = "";
+    if (!file || extraUpload.current || savingProject.current || scanInFlight.current) return;
+    extraUpload.current = true;
+    setUploadingExtra(true);
     const toastId = toast.loading("Uploading additional photo...");
     try {
       const fileExt = file.name.split(".").pop();
@@ -754,24 +721,28 @@ const AddressListPage = () => {
       if (uploadError) throw uploadError;
 
       const filePath = `material-photos/${fileName}`;
-      setFieldValue("additional_photo_url", filePath);
+      await setFieldValue("additional_photo_url", filePath, false);
 
       toast.success("Additional photo uploaded!", { id: toastId });
     } catch {
       toast.error("Upload failed", { id: toastId });
+    } finally {
+      extraUpload.current = false;
+      setUploadingExtra(false);
     }
   };
 
   const renderStatusBadges = (item) => {
-    const isAssigned = item.work_types?.some((work) => work.person_id != null || hasCrew(work));
-    const statusText = item.status === "Ready" ? "Готово"
+    const coverage = projectCoverage(item.work_types ?? []);
+    const completed = ["Ready", "Completed"].includes(item.status);
+    const statusText = completed ? "Готово"
       : item.status === "Not Finished" ? "Не завершено" : "В процесі";
 
     return (
       <div className={styles.cardBadges} role="group" aria-label="Assignment and project status">
-        {item.status !== "Ready" && (
-          <span className={styles.assignmentBadge + " " + (isAssigned ? styles.assigned : styles.unassigned)}>
-            {isAssigned ? "Призначено" : "Непризначено"}
+        {!completed && (
+          <span className={styles.assignmentBadge + " " + (coverage.complete ? styles.assigned : styles.unassigned)}>
+            {coverage.label}
           </span>
         )}
         <span
@@ -870,7 +841,7 @@ const AddressListPage = () => {
     { label: "Product", value: productFilter, setValue: setProductFilter, options: products },
     {
       label: "Date", value: dateFilter, setValue: setDateFilter,
-      options: [{ id: "today", name: "Today" }, { id: "tomorrow", name: "Tomorrow" }, { id: "yesterday", name: "Yesterday" }],
+      options: [{ id: "today", name: "Today" }, { id: "tomorrow", name: "Tomorrow" }, { id: "yesterday", name: "Yesterday" }, { id: "undated", name: "No date" }],
     },
     {
       label: "Status", value: statusFilter, setValue: setStatusFilter,
@@ -888,6 +859,7 @@ const AddressListPage = () => {
             <button
               aria-expanded={isAddFormOpen}
               aria-controls={isAddFormOpen ? "new-project-form" : undefined}
+              disabled={isScanning || isSavingProject || uploadingExtra}
               onClick={toggleAddForm}
               className={commonStyles.buttonPrimary}
             >
@@ -996,6 +968,7 @@ const AddressListPage = () => {
               <div style={{ display: "flex", gap: "10px", marginTop: "20px" }}>
                 <button
                   className={commonStyles.buttonPrimary}
+                  disabled={isSavingProject}
                   onClick={() => {
                     navigate(`/address/${duplicateWarning.existingId}`);
                   }}
@@ -1025,7 +998,7 @@ const AddressListPage = () => {
         )}
 
         {createdProject && <div className={styles.projectReceipt} role="status">
-          <span>Project saved: {createdProject.name}</span>
+          <span>{createdProject.recovered ? "Раніше збережено" : "Project saved"} · {createdProject.name}</span>
           <Link to={"/address/" + createdProject.id}>Open saved project</Link>
         </div>}
 
@@ -1062,7 +1035,17 @@ const AddressListPage = () => {
                 <Form className={styles.addForm} aria-labelledby="new-project-title" aria-describedby="new-project-help" aria-busy={isSubmitting}>
                   <section className={styles.scanPicker} aria-labelledby="scan-picker-title">
                     <h3 id="scan-picker-title">Сканування документів</h3>
-                    <p>PDF або фото · до 10 сторінок разом</p>
+                    <p>До 10 сторінок · JPG, PNG, WebP до 8 МіБ або PDF до 24 МіБ. Після підготовки разом до 24 МіБ.</p>
+                    {selectedFilesToScan.length > 0 && (
+                      <label className={styles.scanConsent}>
+                        <input type="checkbox" checked={scanApproved} disabled={isScanning || isSubmitting}
+                          onChange={event => setApprovedFiles(event.target.checked ? selectedFilesToScan : null)} />
+                        <span>Дозволяю передати зображення сторінок і текст вибраних документів до OpenAI для розпізнавання та перекладу.
+                          {" "}Для ручного введення приберіть файли. Щоб скасувати дозвіл до запуску, зніміть позначку.{" "}
+                          <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener noreferrer">Обробка даних</a>
+                        </span>
+                      </label>
+                    )}
 
                     <input
                       type="file"
@@ -1089,7 +1072,7 @@ const AddressListPage = () => {
                       {selectedFilesToScan.length > 0 && (
                         <button
                           type="button"
-                          disabled={isScanning || isSubmitting}
+                          disabled={!scanApproved || isScanning || isSubmitting || uploadingExtra}
                           onClick={() => handleRunScan(setValues)}
                           className={commonStyles.buttonPrimary}
                         >
@@ -1143,9 +1126,9 @@ const AddressListPage = () => {
                                 color: "#fff",
                                 border: "none",
                                 borderRadius: "50%",
-                                width: "20px",
-                                height: "20px",
-                                fontSize: "10px",
+                                width: "32px",
+                                height: "32px",
+                                fontSize: "14px",
                                 cursor: "pointer",
                                 display: "flex",
                                 alignItems: "center",
@@ -1423,13 +1406,7 @@ const AddressListPage = () => {
                           })}
                         </div>
                       )}
-                      <ScanDocumentDetails details={values.scan_review.documentDetails} rows={values.pending_work_types}
-                        includeAsWork={id => setValues(current => ({
-                          ...current,
-                          scan_confirmed: false,
-                          scan_review: { ...current.scan_review, needsReview: true },
-                          pending_work_types: current.pending_work_types.map(row => row.id === id ? { ...row, excluded: false } : row),
-                        }))}
+                      <ScanDocumentDetails details={values.scan_review.documentDetails}
                         showSource={source => {
                           const file = values.scan_review.sourcePages[source.image - 1];
                           if (file) openScanSource(file, file.name);
@@ -1441,14 +1418,23 @@ const AddressListPage = () => {
                         <p>Сума розпізнаних трудових рядків · {formatScanCurrency.format(values.scan_review.recognizedLaborTotal)}</p>
                       )}
                       {values.scan_review.dateEnd && <p>Кінцева дата в ордері · {values.scan_review.dateEnd}</p>}
-                      {values.pending_work_types.some((row) => row.category === "material" || row.category === "accessory") && (
-                        <p>Матеріали й комплектуючі за замовчуванням не імпортуються як роботи.</p>
-                      )}
                       <h4>Роботи до збереження</h4>
-                      {values.pending_work_types.some(row => !row.excluded || !["material", "accessory"].includes(row.category)) ? (
+                      <details>
+                        <summary>Мої підказки для інструкцій</summary>
+                        <p>Після правки позначте текст для запам’ятовування. Зберігаються до 100 підказок на 90 днів у цьому браузері. Не додавайте приватних даних.</p>
+                        <button type="button" onClick={() => {
+                          if (!window.confirm("Очистити свої підказки в цьому браузері?")) return;
+                          try {
+                            forgetNotes(user.id);
+                            setValues(current => ({ ...current, pending_work_types: current.pending_work_types.map(item =>
+                              ({...item, suggestedNotes: undefined, teachNotes: false})) }));
+                            toast.success("Підказки очищено.");
+                          } catch { toast.error("Не вдалося очистити підказки."); }
+                        }}>Очистити підказки</button>
+                      </details>
+                      {values.pending_work_types.length > 0 ? (
                         <ul className={styles.scanRows}>
                           {values.pending_work_types.map((row, index) => {
-                            if (row.excluded && ["material", "accessory"].includes(row.category)) return null;
                             const rowPath = "pending_work_types[" + index + "]";
                             const source = row.sources?.[0];
                             const sourceFile = values.scan_review.sourcePages[source?.image - 1];
@@ -1456,7 +1442,7 @@ const AddressListPage = () => {
                               ...current,
                               scan_confirmed: false,
                               pending_work_types: current.pending_work_types.map((item, i) =>
-                                i === index ? { ...item, [field]: value, ...(["name", "excluded"].includes(field) ? { teachName: false } : {}) } : item),
+                                i === index ? { ...item, [field]: value, ...(["notes","excluded","name"].includes(field) ? { teachNotes: false } : {}), ...(["name", "excluded"].includes(field) ? { teachName: false } : {}) } : item),
                             }));
                             return (
                               <li key={index}>
@@ -1515,6 +1501,20 @@ const AddressListPage = () => {
                                     Запропонувати цю назву для наступних сканів
                                   </label>
                                 )}
+                                {!row.excluded && row.suggestedNotes && row.notes === row.scanNotes && (
+                                  <details className={styles.scanRowDetails}>
+                                    <summary>Ваша попередня правка</summary>
+                                    <p style={{ whiteSpace: "pre-wrap" }}>{row.suggestedNotes}</p>
+                                    <button type="button" onClick={() => updateRow("notes", row.suggestedNotes)}>Підставити підказку</button>
+                                  </details>
+                                )}
+                                {canRemember(row) && row.notes !== row.suggestedNotes && (
+                                  <label className={styles.learnName}>
+                                    <input type="checkbox" checked={Boolean(row.teachNotes)}
+                                      onChange={event => updateRow("teachNotes", event.target.checked)} />
+                                    Запам’ятати інструкцію для схожих сканів на цьому пристрої
+                                  </label>
+                                )}
                                 {(sourceFile || row.description || row.notes || source?.raw_text || !row.excluded) && (
                                   <div className={styles.scanRowDetails}>
                                     {sourceFile && (
@@ -1542,7 +1542,7 @@ const AddressListPage = () => {
                             );
                           })}
                         </ul>
-                      ) : <p>Сканер не знайшов рядків в ордері.</p>}
+                      ) : <p>Сканер не знайшов робіт. Звірте ордер з оригіналом.</p>}
                       {values.scan_review.plannedArea !== null && !String(values.planned_sqft).trim() && (
                         <div className={styles.scanAreaSuggestion}>
                           <button
@@ -1608,15 +1608,15 @@ const AddressListPage = () => {
                         document.getElementById("additionalPhotoInput").click()
                       }
                       className={commonStyles.buttonSecondary}
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || uploadingExtra || isScanning}
                     >
-                      + Add Extra File
+                      {uploadingExtra ? "Uploading…" : values.additional_photo_url ? "Replace extra file" : "+ Add Extra File"}
                     </button>
 
                     <button
                       type="submit"
                       className={commonStyles.buttonPrimary}
-                      disabled={isSubmitting || isScanning || Boolean(values.scan_review?.pendingRescan) ||
+                      disabled={isSubmitting || isScanning || uploadingExtra || Boolean(values.scan_review?.pendingRescan) ||
                         !sameScanFiles(values.scan_originals, selectedFilesToScan)}
                     >
                       <FaPlus aria-hidden="true" /> {isSubmitting ? "Saving Project…" : "Save Project"}
@@ -1629,7 +1629,13 @@ const AddressListPage = () => {
         )}
 
         <div className={styles.content}>
-          {addressesLoading && addresses.length === 0 ? (
+          {projectsUnavailable ? (
+            <div role="alert">
+              <p>Не вдалося отримати проєкти для цих фільтрів.</p>
+              <button type="button" className={commonStyles.buttonSecondary} disabled={addressesLoading}
+                onClick={refetch}>Повторити завантаження</button>
+            </div>
+          ) : addressesLoading && addresses.length === 0 ? (
             <div style={{ padding: "20px" }}>
               <SkeletonLoader count={5} />
             </div>
@@ -1639,9 +1645,10 @@ const AddressListPage = () => {
                 { label: "Today", items: groupedAddresses.today, today: true },
                 { label: "Tomorrow", items: groupedAddresses.tomorrow },
                 ...groupedAddresses.upcoming.map((group) => ({ ...group, label: "Upcoming · " + group.label, upcoming: true })),
+                { label: "No date", items: groupedAddresses.undated },
                 ...groupedAddresses.past.map((group) => ({ ...group, label: "Past · " + group.label })),
-              ].filter(({ items }) => items.length > 0).map(({ label, items, today, upcoming }) => (
-                <section key={label} className={styles.dayGroup}>
+              ].filter(({ items }) => items.length > 0).map(({ key, label, items, today, upcoming }) => (
+                <section key={key == null ? label : (upcoming ? "next-" : "past-") + key} className={styles.dayGroup}>
                   <h2 className={[styles.sectionHeader, today && styles.todayGroup, upcoming && styles.upcomingGroup].filter(Boolean).join(" ")}>
                     {label}
                     <span className={styles.groupCount} aria-label={items.length + " projects"}>{items.length}</span>

@@ -1,7 +1,8 @@
 // src/Pages/StoreInvoiceDetailsPage.jsx
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { supabase } from "../supabaseClient";
+import { invoicePreviewCurrent } from "../utils/billingReview.js";
 import toast from "react-hot-toast";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -16,8 +17,32 @@ import {
 import commonStyles from "../styles/common.module.css";
 import styles from "./StoreInvoiceDetailsPage.module.css";
 
+async function invoiceCandidates(storeId, startDate, endDate) {
+  const { data, error, count } = await supabase.from("addresses")
+    .select("id, address, date, total_amount, work_order_number, status", { count: "exact" })
+    .eq("store_id", storeId)
+    .eq("is_deleted", false)
+    .is("store_invoice_id", null)
+    .gte("date", startDate)
+    .lte("date", endDate)
+    .order("date").order("id");
+  if (error || !data || count == null) throw new Error("Could not verify projects. Refresh the preview.");
+  if (data.length !== count) throw new Error("Incomplete preview. Select a shorter date range.");
+  return data;
+}
+
 const StoreInvoiceDetailsPage = () => {
   const { storeId } = useParams();
+  return <StoreInvoices key={storeId} storeId={storeId} />;
+};
+
+const StoreInvoices = ({ storeId }) => {
+  const generating = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const navigate = useNavigate();
 
   const [store, setStore] = useState(null);
@@ -41,6 +66,7 @@ const StoreInvoiceDetailsPage = () => {
         .order("created_at", { ascending: false }),
     ]);
 
+    if (!mounted.current) return;
     if (storeRes.error) {
       toast.error("Store not found");
       navigate("/store-invoices");
@@ -67,26 +93,19 @@ const StoreInvoiceDetailsPage = () => {
       return;
     }
 
+    if (isPreviewing || generating.current) return;
     setIsPreviewing(true);
-    const { data, error } = await supabase
-      .from("addresses")
-      .select("id, address, date, total_amount, work_order_number, status")
-      .eq("store_id", storeId)
-      .eq("is_deleted", false)
-      .is("store_invoice_id", null)
-      .gte("date", startDate)
-      .lte("date", endDate)
-      .order("date", { ascending: true });
-
-    if (error) {
-      toast.error("Error fetching preview.");
-      console.error(error);
-    } else {
-      setPreviewAddresses(data || []);
-      if (data?.length === 0)
-        toast("No un-invoiced projects found in this range.", { icon: "ℹ️" });
+    setPreviewAddresses([]);
+    try {
+      const data = await invoiceCandidates(storeId, startDate, endDate);
+      if (!mounted.current) return;
+      setPreviewAddresses(data);
+      if (!data.length) toast("No un-invoiced projects found in this range.", { icon: "ℹ️" });
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setIsPreviewing(false);
     }
-    setIsPreviewing(false);
   };
 
   const handleRemoveFromPreview = (idToRemove) => {
@@ -106,8 +125,19 @@ const StoreInvoiceDetailsPage = () => {
       return;
     }
 
+    if (generating.current || isPreviewing) return;
+    generating.current = true;
     setIsGenerating(true);
+    let submitted = false;
     try {
+      const fresh = await invoiceCandidates(storeId, startDate, endDate);
+      if (!mounted.current) return;
+      if (!invoicePreviewCurrent(previewAddresses, fresh)) {
+        setPreviewAddresses([]);
+        toast.error("Projects changed. Preview the invoice again before saving.");
+        return;
+      }
+      submitted = true;
       const name = `${startDate} to ${endDate}`;
       const { data: newInvoice, error: invError } = await supabase
         .from("store_invoices")
@@ -124,36 +154,53 @@ const StoreInvoiceDetailsPage = () => {
       if (invError) throw invError;
 
       const addressIds = previewAddresses.map((a) => a.id);
-      const { error: updateError } = await supabase
+      const { data: linked, error: updateError } = await supabase
         .from("addresses")
         .update({ store_invoice_id: newInvoice.id })
-        .in("id", addressIds);
+        .eq("store_id", storeId)
+        .eq("is_deleted", false)
+        .is("store_invoice_id", null)
+        .in("id", addressIds)
+        .select("id");
 
-      if (updateError) throw updateError;
+      if (updateError || linked?.length !== addressIds.length) throw new Error("Unconfirmed links");
 
       toast.success("Invoice generated successfully!");
       setPreviewAddresses([]);
       setStartDate("");
       setEndDate("");
-      fetchPageData();
+      if (mounted.current) fetchPageData();
     } catch (err) {
-      console.error(err);
-      toast.error("Failed to generate invoice.");
+      if (submitted) {
+        setPreviewAddresses([]);
+        toast.error("Invoice or project links unconfirmed. Check invoice history and totals before retrying.", { duration: 9000 });
+        if (mounted.current) fetchPageData();
+      } else {
+        toast.error(err.message);
+      }
     } finally {
+      generating.current = false;
       setIsGenerating(false);
     }
   };
 
   const handlePrint = async (invoice) => {
     const toastId = toast.loading("Generating PDF...");
-    const { data: addrs, error } = await supabase
+    const { data: addrs, error, count } = await supabase
       .from("addresses")
-      .select("date, address, work_order_number, total_amount")
+      .select("date, address, work_order_number, total_amount", { count: "exact" })
       .eq("store_invoice_id", invoice.id)
       .order("date", { ascending: true });
 
-    if (error) {
-      toast.error("Error fetching invoice data.", { id: toastId });
+    if (error || !addrs?.length || count !== addrs.length) {
+      toast.error("Invoice links missing or incomplete. Review the invoice before printing.", { id: toastId });
+      return;
+    }
+
+    const linkedTotal = addrs.reduce((sum, row) => sum + Number(row.total_amount ?? 0), 0);
+    if (linkedTotal.toFixed(2) !== Number(invoice.total_amount ?? 0).toFixed(2) &&
+        !window.confirm("The current project amounts differ from the saved invoice total. Print for review anyway?")) {
+      toast.dismiss(toastId);
       return;
     }
 
@@ -194,6 +241,10 @@ const StoreInvoiceDetailsPage = () => {
     });
 
     let finalY = doc.lastAutoTable.finalY + 15;
+    if (finalY > doc.internal.pageSize.getHeight() - 12) {
+      doc.addPage();
+      finalY = 20;
+    }
     doc.setFontSize(12);
     doc.setFont("helvetica", "bold");
     doc.text("TOTAL:", 130, finalY);
@@ -238,7 +289,7 @@ const StoreInvoiceDetailsPage = () => {
     return <div className={styles.loadingScreen}>Loading...</div>;
 
   return (
-    <div className={styles.pageContainer}>
+    <div className={styles.pageContainer} lang="en">
       <div className={styles.mainLayout}>
         <header className={styles.header}>
           <h1 className={styles.pageTitle}>{store.name} Invoices</h1>
@@ -259,7 +310,8 @@ const StoreInvoiceDetailsPage = () => {
                     type="date"
                     id="store-invoice-start-date"
                     value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
+                    disabled={isGenerating || isPreviewing}
+                    onChange={(e) => { setPreviewAddresses([]); setStartDate(e.target.value); }}
                     className={styles.inputField}
                   />
                 </div>
@@ -269,7 +321,8 @@ const StoreInvoiceDetailsPage = () => {
                     type="date"
                     id="store-invoice-end-date"
                     value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
+                    disabled={isGenerating || isPreviewing}
+                    onChange={(e) => { setPreviewAddresses([]); setEndDate(e.target.value); }}
                     className={styles.inputField}
                   />
                 </div>
@@ -277,7 +330,7 @@ const StoreInvoiceDetailsPage = () => {
               <button
                 className={`${commonStyles.buttonPrimary} ${styles.cardAction}`}
                 onClick={handlePreview}
-                disabled={isPreviewing}
+                disabled={isPreviewing || isGenerating}
               >
                 <FaSearch /> {isPreviewing ? "Searching..." : "Preview Invoice"}
               </button>
@@ -299,6 +352,7 @@ const StoreInvoiceDetailsPage = () => {
                       </div>
                       <strong className={styles.previewAmount}>${parseFloat(addr.total_amount || 0).toFixed(2)}</strong>
                       <button type="button" className={`${styles.rowButton} ${styles.dangerAction}`}
+                        disabled={isGenerating}
                         onClick={() => handleRemoveFromPreview(addr.id)}
                         aria-label={`Remove ${addr.address} from invoice`} title="Remove from this invoice">
                         <FaTrash aria-hidden="true" />

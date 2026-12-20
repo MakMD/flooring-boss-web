@@ -20,6 +20,7 @@ const pricedText = new RegExp([
   String.raw`\(\s*${money}${perUnit}\s*\)`,
   `(?:${labeledMoney}|${money})(?:${rateSuffix}${adjacentTotal})?`,
   `${standaloneRate}${adjacentTotal}`,
+  String.raw`(?<=(?:SF|FT²|EA|LF)\s*)@\s*${amount}${perUnit}${adjacentTotal}`,
   groupedTotal,
 ].join("|"), "giu");
 
@@ -35,9 +36,54 @@ export function stripWorkPrices(value) {
     .join("\n").trim();
 }
 
-// Hide generated material metadata without removing installation instructions.
+
+// Translate only complete, recognized work clauses. Never drop an unknown qualifier.
+const floorTerms = new Map(Object.entries({
+  "whole main floor": "Увесь основний поверх", "main floor": "Основний поверх",
+  "all areas": "Усі зони", "second floor": "Другий поверх", basement: "Підвал",
+  laundry: "Пральня", "laundry room": "Пральня", bedroom: "Спальня", hallway: "Коридор",
+  bathroom: "Ванна кімната", stairs: "Сходи", kitchen: "Кухня",
+  "washer and dryer": "Пральна машина та сушарка",
+  "lvp click install": "Монтаж замкового вінілу (LVP)",
+  "lvp locking labor": "Монтаж замкового вінілу (LVP)",
+  "vinyl plank locking": "Монтаж замкового вінілового покриття",
+  "glue down lvp": "Клейовий монтаж LVP",
+  "general prep work": "Підготовка основи",
+  "floor leveling and sanding": "Вирівнювання та шліфування підлоги",
+  "water or gas lines not included": "Підключення води або газу не входить до роботи",
+  "upper bathrooms": "Ванні кімнати на верхньому поверсі",
+  "main floor except mud room": "Основний поверх, крім передпокою (mud room)",
+  "basement landing": "Сходовий майданчик у підвалі",
+  "perpendicular to joists": "Перпендикулярно до балок",
+  "do not silicone over glue or mud": "Не наносьте силікон поверх клею чи бруду",
+  "do not silicone over glue": "Не наносьте силікон поверх клею",
+  "water or gas lines are not included": "Підключення води або газу не входить до роботи",
+  "see plans": "Звіртеся з планами",
+}));
+
+function translateLine(raw) {
+  // Old scans can have a leftover @ and a sales contact after the quantity.
+  const line = raw.replace(/\s+@(?=\.(?:\s|$)|$)/g, "");
+  const ticket = line.match(/^(whole main floor|main floor|all areas|basement|second floor),\s*(lvp click install|glue down lvp|lvp locking labor),\s*([\d., ]+)\s*(?:sf|sq\.?\s*ft|ft²)\.?(?:\s+[A-Z][a-z'-]+\s+[A-Z][a-z'-]+\s*\/\s*[A-Za-z &'-]+ Homes\.?)?$/i);
+  if (ticket) return floorTerms.get(ticket[1].toLowerCase()) + ". " +
+    floorTerms.get(ticket[2].toLowerCase()) + " — " + ticket[3].trim() + " ft².";
+  return line.replace(/(^|[,;·]\s*)([a-z][a-z /-]*?)(?=\s*[,;.]|\s*$)/gi,
+    (all, prefix, term) => floorTerms.has(term.toLowerCase()) ? prefix + floorTerms.get(term.toLowerCase()) : all);
+}
+
+export function workTranslation(value) {
+  return stripWorkPrices(value).split("\n").map(translateLine).join("\n");
+}
+
+// Older imports appended catalog rows directly to the saved instructions.
 export function workerTaskInstructions(value) {
-  return stripWorkPrices(value).split("\n")
+  return workTranslation(value).split("\n")
     .filter(line => !/^\s*(?:Матеріал|Комплектуючі)\s*·/iu.test(line))
+    .map(line => line
+      .replace(/(?:^|[;,]\s*)(?:зазначена\s+)?зона\s*[:·]\s*(?:ALL AREAS|Усі зони)\s*(?=[.!?]|$)/iu, "")
+      .replace(/^\s*(?:ALL AREAS|Усі зони)[.]?\s*$/iu, "")
+      .replace(/^\s*Зона\s*·\s*/iu, "Зона: ")
+      .replace(/^[\s·@|;]+|[\s·@|;]+$/gu, ""))
+    .filter(line => line && !/^[\d.,]+$/u.test(line))
     .join("\n").trim();
 }

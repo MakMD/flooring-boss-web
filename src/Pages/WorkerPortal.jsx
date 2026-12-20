@@ -81,6 +81,10 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   const taskBackButton = useRef(null);
   const dailyReportSection = useRef(null);
   const [reportActions, setReportActions] = useState(null);
+  const [pendingPhotos, setPendingPhotos] = useState(0);
+  const canLeaveReport = () => !pendingPhotos || window.confirm(
+    "Фото ще не завантажено (" + pendingPhotos + "). Якщо вийти, їх доведеться додати знову. Вийти без збереження?"
+  );
   const [workSession, setWorkSession] = useState(null);
   const [testTimeAccess, setTestTimeAccess] = useState(false);
   useEffect(() => {
@@ -178,13 +182,17 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     if (selectedTask && !isReportApproved && !isAdminView && targetAuthId) {
       const draftKey = `draft_${targetAuthId}_${selectedTask.id}`;
       if (formData.photosBefore.length > 0 || formData.photosAfter.length > 0) {
-        localStorage.setItem(
-          draftKey,
-          JSON.stringify({
-            photosBefore: formData.photosBefore,
-            photosAfter: formData.photosAfter,
-          }),
-        );
+        try {
+          localStorage.setItem(
+            draftKey,
+            JSON.stringify({
+              photosBefore: formData.photosBefore,
+              photosAfter: formData.photosAfter,
+            }),
+          );
+        } catch {
+          toast.error("Не вдалося зберегти чернетку фото на пристрої.", { id: "legacy-draft" });
+        }
       }
     }
   }, [
@@ -466,11 +474,18 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     loadTaskData(task, assignedDay || selectedDay, notification.id);
   };
   const loadTaskData = (task, day, notificationId) => {
+    if (task.id === selectedTask?.id && workDay === day && activeTab === "work") return;
+    if (!canLeaveReport()) return;
     setOpenedWork({ task, day });
     if (notificationId && !isAdminView) markNotificationsAsRead([notificationId]);
 
     const draftKey = `draft_${targetAuthId}_${task.id}`;
-    const draft = isAdminView ? null : localStorage.getItem(draftKey);
+    let draft = null;
+    try {
+      if (!isAdminView) draft = localStorage.getItem(draftKey);
+    } catch {
+      toast.error("Локальна чернетка недоступна.", { id: "legacy-draft" });
+    }
 
     let photosB = task.latestReport?.photos_before || [];
     let photosA = task.latestReport?.photos_after || [];
@@ -523,7 +538,11 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
 
   const handleWorkSubmit = async (e) => {
     e.preventDefault();
-    if (!currentTask || !assignedWorkDay || isAdminView || isReportApproved || selectedTask.scheduleOnly) return;
+    if (!currentTask || !assignedWorkDay || !workStarted || isAdminView || isReportApproved || selectedTask.scheduleOnly) return;
+    if (pendingPhotos) {
+      toast.error("Спочатку збережіть щоденний звіт із фото.");
+      return;
+    }
     if (!targetAuthId) {
       toast.error("Помилка: не знайдено ID працівника.");
       return;
@@ -582,7 +601,11 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
       }
 
       // Видаляємо чернетку після успішного збереження
-      localStorage.removeItem(`draft_${targetAuthId}_${selectedTask.id}`);
+      try {
+        localStorage.removeItem(`draft_${targetAuthId}_${selectedTask.id}`);
+      } catch {
+        toast.error("Звіт збережено, але стару чернетку не вдалося прибрати.");
+      }
 
       toast.success("Збережено!");
       setOpenedWork(null);
@@ -626,7 +649,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   const serviceTime = selectedTask ? workerServiceTimeOnDay(selectedTask, workDay) : null;
   const workSessionKey = [targetAuthId, selectedTask?.id, workDay].join("/");
   const workStarted = workSession?.key === workSessionKey && workSession.started;
-  const showWorkForms = isAdminView || workStarted;
+  const showWorkForms = isAdminView || (assignedWorkDay && workStarted);
   const showDailyReport = assignedWorkDay && showWorkForms && (dailyReportsEnabled || dailyReportPreview);
 
   const openDailyReport = () => {
@@ -674,6 +697,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
         <button key={key} type="button" aria-pressed={activeTab === key}
           className={styles.navItem + (activeTab === key ? " " + styles.activeNav : "")}
           onClick={() => {
+            if (!canLeaveReport()) return;
             setActiveTab(key);
             if (key === "work") setOpenedWork(null);
           }}>
@@ -726,7 +750,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                 <div className={styles.projectDetail}>
                   <button
                     ref={taskBackButton}
-                    onClick={() => setOpenedWork(null)}
+                    onClick={() => { if (canLeaveReport()) setOpenedWork(null); }}
                     className={styles.backButton}
                   >
                     <FaArrowLeft /> Назад до календаря
@@ -792,7 +816,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                         onClick={() => setTeamRefresh(value => value + 1)}>Повторити</button>}
                     </div>
                   )}
-                  {addressJobs.length > 1 && (
+                  {showWorkForms && addressJobs.length > 1 && (
                     <nav className={styles.addressJobs} aria-label="Мої роботи за цією адресою">
                       <strong>Мої роботи на цей день</strong>
                       {addressJobs.map(task => (
@@ -802,8 +826,8 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                     </nav>
                   )}
 
-                  {assignedWorkDay && <WorkerVisitBrief key={`brief:${workSessionKey}`} workId={selectedTask.id} day={workDay} />}
-                  {(workerNotes || managerNotes || (isAdminView && user?.id)) && (
+                  {showWorkForms && assignedWorkDay && <WorkerVisitBrief key={`brief:${workSessionKey}`} workId={selectedTask.id} day={workDay} />}
+                  {showWorkForms && (workerNotes || managerNotes || (isAdminView && user?.id)) && (
                     <section className={styles.instructionBlock + " " + styles.workInstruction}>
                       <div className={styles.instructionHeader}>
                         <FaWrench className={styles.instructionIcon} aria-hidden="true" />
@@ -820,7 +844,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                     </section>
                   )}
 
-                  {hasBuilderInstructions && (
+                  {showWorkForms && hasBuilderInstructions && (
                     <details key={selectedTask.id}
                       className={[styles.instructionBlock, styles.builderBlock, styles.builderDisclosure].join(" ")}>
                       <summary className={styles.builderSummary}>
@@ -846,6 +870,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
                         day={workDay}
                         workerId={targetAuthId}
                         actionsTarget={reportActions}
+                        onPendingPhotos={setPendingPhotos}
                         preview={dailyReportPreview}
                         editable={!isAdminView && (testTimeAccess || workDay <= localToday)}
                       />

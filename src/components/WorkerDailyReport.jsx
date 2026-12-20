@@ -141,7 +141,7 @@ function readDailyReport(workId, workerId, day) {
     .eq("work_type_id", workId).eq("worker_id", workerId).eq("report_day", day).maybeSingle());
 }
 
-export default function WorkerDailyReport({ workId, day, workerId, editable, actionsTarget, preview = false }) {
+export default function WorkerDailyReport({ workId, day, workerId, editable, actionsTarget, onPendingPhotos, preview = false }) {
   const formId = useId();
   const [form, setForm] = useState(blank);
   const [files, setFiles] = useState([]);
@@ -198,6 +198,21 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, act
     if (!editable || preview || !dirty || loading || conflict) return;
     persistDraft(captureWorkerReportDraft(base.current, form, files, uploaded.current, missingPhotos));
   }, [editable, preview, dirty, loading, conflict, form, files, missingPhotos, persistDraft]);
+
+  const pendingPhotoCount = files.filter(file => !uploaded.current.has(file.path)).length;
+  useEffect(() => {
+    if (!editable || preview || !pendingPhotoCount) return;
+    onPendingPhotos?.(pendingPhotoCount);
+    const warn = event => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      onPendingPhotos?.(0);
+    };
+  }, [editable, preview, pendingPhotoCount, onPendingPhotos]);
 
   const markEdited = () => {
     setSaved(false);
@@ -352,9 +367,14 @@ export default function WorkerDailyReport({ workId, day, workerId, editable, act
         </p>
       ) : editable || preview ? (
         <form id={formId} className={styles.form} onSubmit={save}>
+          {pendingPhotoCount > 0 && (
+            <p role="status" className={styles.availability}>
+              Ще не завантажено фото · {pendingPhotoCount}. Збережіть звіт перед виходом, інакше фото доведеться додати знову.
+            </p>
+          )}
           {draftStatus && <p className={styles.availability} role="status">
             {draftStatus === "restored" ? "Чернетку з цього пристрою відновлено." : draftStatus === "stored"
-              ? "Чернетка збережена на цьому пристрої." : "Пристрій не дозволив зберегти чернетку. Залиште звіт відкритим до збереження."}
+              ? "Поля чернетки збережено на цьому пристрої." : "Пристрій не дозволив зберегти чернетку. Залиште звіт відкритим до збереження."}
           </p>}
           {missingPhotos > 0 && <div className={`${styles.availability} ${styles.draftReview}`}>
             <p>Додайте знову фото, які ще не встигли завантажитися. Кількість · {missingPhotos}.</p>

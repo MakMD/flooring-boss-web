@@ -113,6 +113,14 @@ const operations = [
     job: /\b(?:reducers?|transitions?)\b|перехідник|поріж/i },
 ];
 
+// A free-text row can contain two instructions. Flag a mismatch for the
+// reviewer without moving, dropping or rewriting the original text.
+export function checkRowOperation(row) {
+  const title = [row.name, row.description, row.work_name_uk].join(" ");
+  const notes = [row.line_notes, row.notes, row.details_uk].join(" ");
+  return operations.some(op => op.note.test(notes) && !op.job.test(title));
+}
+
 function operationTarget(note, physical, labor, route) {
   const text = clean(note.original) || clean(note.ukrainian);
   const hints = operations.filter(op => op.note.test(text));

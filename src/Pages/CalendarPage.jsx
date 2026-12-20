@@ -1,3 +1,4 @@
+import { useAuth } from "../contexts/AuthContext";
 import { FiCalendar, FiUsers, FiSliders, FiChevronDown, FiRefreshCw, FiNavigation, FiPrinter } from "react-icons/fi";
 import { mergeCalendarProjects, readCalendarPages } from "../utils/calendarPagination.js";
 import { createPortal, flushSync } from "react-dom";
@@ -51,13 +52,33 @@ import { calgaryToday, calendarDate, calendarDays, calendarWorkers, calendarProj
 const InlineAddressDetails = lazy(() => import("./AddressDetailsPage.jsx"));
 const QuickWorkEditor = lazy(() => import("../components/WorkTypesManager/WorkTypesManager.jsx"));
 
-const STORAGE_KEY = "calendar_state";
 const EXPIRATION_TIME = 3 * 60 * 1000;
 
+// Preview, quick assignment and service context only. The full project is
+// fetched by ID on open. Older deployments may lack optional service fields.
+const calendarFields = [
+  "id", "address", "date", "status", "project_type", "service_time", "notes", "work_order_number",
+  "planned_sqft", "service_request_id", "source_address_id", "source_order_date", "source_work_order_number",
+  "material_pickup_required",
+].join(",");
+
 async function readPeriodEvents(startDate, endDate, dayView, cancelled) {
+  try {
+    return await readEventRows(startDate, endDate, dayView, cancelled, calendarFields);
+  } catch (error) {
+    if (cancelled()) return [];
+    if (["42703", "PGRST204"].includes(error?.code) &&
+        /planned_sqft|service_request_id|source_address_id|source_order_date|source_work_order_number|material_pickup_required/.test(error.message ?? "")) {
+      return readEventRows(startDate, endDate, dayView, cancelled, "*");
+    }
+    throw error;
+  }
+}
+
+async function readEventRows(startDate, endDate, dayView, cancelled, fields) {
   const crewEnabled = import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true";
   const addressQuery = custom => supabase.from("addresses")
-    .select(`*, builders(name), stores(name), work_types(id, date, status, person_id, ${custom}people(name), work_type_templates(name)${
+    .select(`${fields}, builders(name), stores(name), work_types(id, date, status, person_id, ${custom}people(name), work_type_templates(name)${
       crewEnabled ? ", work_assignments(person_id, start_date, end_date, status, people(name))" : ""
     })`)
     .eq("is_deleted", false);
@@ -83,14 +104,15 @@ async function readPeriodEvents(startDate, endDate, dayView, cancelled) {
       (a.service_time || "~").localeCompare(b.service_time || "~") ||
       String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
   } else {
-    const { data, error } = await readWithCustomWorkName(supabase, datedQuery);
-    if (error) throw error;
-    events = data || [];
+    events = await readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom =>
+      datedQuery(custom).order("id").range(from, to)));
   }
   return events;
 }
 
 const CalendarPage = () => {
+  const { user } = useAuth();
+  const storageKey = user?.id ? "calendar_state:" + user.id : null;
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 767px)").matches);
   const [peopleOpen, setPeopleOpen] = useState(false);
   const calendarScroll = useRef(0);
@@ -105,7 +127,7 @@ const CalendarPage = () => {
   }, []);
   const [selectedDate, setSelectedDate] = useState(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = storageKey && localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Date.now() - parsed.timestamp < EXPIRATION_TIME) {
@@ -121,7 +143,7 @@ const CalendarPage = () => {
 
   const [viewMode, setViewMode] = useState(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = storageKey && localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Date.now() - parsed.timestamp < EXPIRATION_TIME) {
@@ -232,8 +254,10 @@ const CalendarPage = () => {
       viewMode,
       timestamp: Date.now(),
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(stateToSave));
-  }, [selectedDate, viewMode]);
+    try {
+      if (storageKey) localStorage.setItem(storageKey, JSON.stringify(stateToSave));
+    } catch { /* The calendar also works without device storage. */ }
+  }, [selectedDate, viewMode, storageKey]);
 
   const fetchEvents = useCallback(async ({ background = false } = {}) => {
     const request = Symbol("calendar-request");
@@ -950,6 +974,7 @@ function CalendarDay({ dateKey, events, today, showAll, addressPanel, openInline
         const address = calendarAddress(event.address);
         const status = ready ? "Готово" : calendarProjectStatus(event.status);
         const unassigned = calendarUnassigned(event);
+        const assignmentLabel = workers.length ? "Частково призначено" : "Непризначено";
         const workIds = unassigned ? (event.work_types ?? []).filter(work =>
           work.person_id == null && !hasCrew(work) && !["Ready", "Completed"].includes(work.status) &&
           (event.dayWorks ? event.dayWorks.some(row => row.id === work.id) : (work.date || event.date) === dateKey),
@@ -988,9 +1013,9 @@ function CalendarDay({ dateKey, events, today, showAll, addressPanel, openInline
             aria-label={"Маршрут до " + event.address}><FiNavigation aria-hidden="true" />Маршрут</a>}
           {unassigned && (workIds.length
             ? <button type="button" className={`${styles.unassignedLabel} ${styles.assignmentBadgeButton}`}
-                aria-label={`Непризначено: ${event.address}. Вибрати працівника`}
-                onClick={click => onQuickAssign({ event, anchor: click.currentTarget, workIds })}>Непризначено</button>
-            : <span className={`${styles.unassignedLabel} ${styles.assignmentBadge}`}>Непризначено</span>)}
+                aria-label={`${assignmentLabel} · ${event.address}. Вибрати працівника`}
+                onClick={click => onQuickAssign({ event, anchor: click.currentTarget, workIds })}>{assignmentLabel}</button>
+            : <span className={`${styles.unassignedLabel} ${styles.assignmentBadge}`}>{assignmentLabel}</span>)}
           <button type="button" className={styles.previewButton} aria-label={event.address ? `Швидкий перегляд: ${event.address}` : "Швидкий перегляд"} title="Швидкий перегляд"
           onClick={e => setPreview({ event, anchor: e.currentTarget })}><FaEye aria-hidden="true" /></button>
           {onDelete && <button type="button" className={styles.deleteAddressButton}

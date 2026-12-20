@@ -1,3 +1,7 @@
+import { sameStoredWork } from "../../utils/billingReview.js";
+import { useAuth } from "../../contexts/AuthContext";
+import { canRemember, rememberNotes } from "../../utils/scanNoteMemory.js";
+import { workerTaskInstructions } from "../../utils/workerInstructions.js";
 import CrewEditor from "./CrewEditor";
 import CreateServiceDialog from "./CreateServiceDialog";
 import { maxCustomWorkNameLength, workDisplayName } from "../../utils/workDetails.js";
@@ -143,6 +147,10 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
   const [loading, setLoading] = useState(true);
   const [quickSaved, setQuickSaved] = useState([]);
 
+  const { user } = useAuth();
+  const initialWorks = useRef(new Map());
+  const originalNotes = useRef(new Map());
+  const [teach, setTeach] = useState({});
   const [visibleNoteIds, setVisibleNoteIds] = useState({});
 
   const [newWorkType, setNewWorkType] = useState({
@@ -170,6 +178,9 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
         if (peopleRes.error) throw peopleRes.error;
 
         const rows = workTypesRes.data ?? [];
+        initialWorks.current = new Map(rows.map(row => [row.id, row]));
+        originalNotes.current = new Map(rows.map(w => [w.id, w.notes ?? w.line_notes ?? ""]));
+        setTeach({});
         setWorkTypes(quickWorkIds ? rows.filter(work => quickWorkIds.includes(work.id) && work.person_id == null) : rows);
         setPeople(peopleRes.data);
       } catch (error) {
@@ -240,6 +251,10 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
   };
 
   const handleDuplicateWorkType = async (wt) => {
+    if (Number(wt.payment_amount) > 0 && !window.confirm(
+      "Копія створить ще одну роботу із сумою $" + Number(wt.payment_amount).toFixed(2) +
+      ". Якщо потрібно додати напарника, скористайтеся «Виконавці та періоди». Створити копію?"
+    )) return;
     const activeTemplate = workTypeTemplates.some(template => template.id === wt.work_type_template_id);
     if (wt.work_type_template_id != null && !activeTemplate && !wt.custom_name) {
       toast.error("Для копії виберіть активний тип роботи.");
@@ -259,6 +274,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
     const addedWorkType = await addWorkTypeAndInvoice(payload);
 
     if (addedWorkType) {
+      initialWorks.current.set(addedWorkType.id, addedWorkType);
       setWorkTypes(current => [...current, addedWorkType]);
       refreshAfterSave();
       toast.success("Роботу здубльовано!");
@@ -285,6 +301,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
     };
 
     const addedWorkType = await addWorkTypeAndInvoice(payload, (savedWork) => {
+      initialWorks.current.set(savedWork.id, savedWork);
       setWorkTypes(current => [...current, savedWork]);
       refreshAfterSave();
       setNewWorkType({
@@ -309,6 +326,10 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
       .single();
     if (error || !originalWorkType) {
       toast.error("Failed to confirm the existing work.");
+      return;
+    }
+    if (!sameStoredWork(initialWorks.current.get(id), originalWorkType)) {
+      toast.error("Дані роботи змінилися. Скопіюйте свої правки й відкрийте проєкт повторно для звірки.");
       return;
     }
     if ((originalWorkType.work_type_template_id || originalWorkType.custom_name) &&
@@ -347,6 +368,9 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
     try {
       const invoiceSaved = await updateWorkTypeAndInvoice(updatePayload, () => {
         workSaved = true;
+        initialWorks.current.set(id, quickWorkIds
+          ? { ...originalWorkType, person_id: updatePayload.person_id }
+          : { ...originalWorkType, ...updatePayload });
         if (quickWorkIds) setQuickSaved(previous => [...previous, id]);
         refreshAfterSave();
       }, { syncInvoice, skipUnpricedInvoice: Boolean(addressData?.service_request_id), assignUnassigned: Boolean(quickWorkIds) });
@@ -356,6 +380,18 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
         toast.error("Work saved. Invoice sync failed; review the invoice.");
       }
       if (workSaved) {
+        const before = originalWorkType.notes ?? originalWorkType.line_notes ?? "";
+        if (teach[id] && teach[id].before === before && teach[id].after === noteToSave &&
+            teach[id].name === workDisplayName(workTypeToUpdate)) {
+          const count = await rememberNotes(user?.id, [{
+            category: "labor", scanName: teach[id].name, scanNotes: workerTaskInstructions(before),
+            notes: noteToSave, teachNotes: true,
+          }]);
+          if (count > 0) toast.success("Інструкцію запам’ятовано для наступних сканів.");
+          if (count < 0) toast.error("Роботу збережено, браузер не зберіг підказку.");
+        }
+        originalNotes.current.set(id, noteToSave || "");
+        setTeach(prev => ({...prev, [id]: null}));
         setVisibleNoteIds(prev => ({ ...prev, [id]: false }));
         if (updatePayload.person_id && String(updatePayload.person_id) !== String(oldPersonId)) {
           await sendNotification(updatePayload.person_id);
@@ -449,6 +485,10 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
       )}
       <div className={styles.workTypeList}>
         {workTypes.map((wt) => {
+          const rawNote = wt.notes ?? wt.line_notes ?? "";
+          const translatedNote = workerTaskInstructions(rawNote);
+          const before = originalNotes.current.get(wt.id);
+          const name = workDisplayName(wt);
           const selected = focusWorkId != null
             ? String(wt.id) === String(focusWorkId)
             : hash === "#work-date-" + wt.id;
@@ -589,6 +629,27 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
                     placeholder="Введіть опис роботи..."
                     className={styles.noteTextarea}
                   />
+                  {user?.id && before && before !== rawNote && canRemember({
+                    category: "labor", scanName: name, scanNotes: workerTaskInstructions(before), notes: rawNote,
+                  }) && (
+                    <label>
+                      <input type="checkbox" checked={teach[wt.id]?.after === rawNote && teach[wt.id]?.name === name}
+                        onChange={event => {
+                          const edit = event.target.checked ? { before, after: rawNote, name } : null;
+                          setTeach(prev => ({ ...prev, [wt.id]: edit }));
+                        }} />
+                      Запам’ятати для сканів на 90 днів у цьому браузері. Без приватних даних.
+                    </label>
+                  )}
+                  {translatedNote && translatedNote !== rawNote && (
+                    <details>
+                      <summary>Варіант для працівника</summary>
+                      <p style={{ whiteSpace: "pre-wrap" }}>{translatedNote}</p>
+                      <button type="button" onClick={() => handleInputChange({ target: { name: "notes", value: translatedNote } }, wt.id)}>
+                        Підставити в опис
+                      </button>
+                    </details>
+                  )}
                 </div>
                 <div>
                   <label
@@ -610,7 +671,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
                   />
                 </div>
               </div>
-            ) : wt.notes || wt.line_notes || wt.admin_note ? (
+            ) : translatedNote || wt.admin_note ? (
               <div
                 className={styles.lineNotesBox}
                 onClick={() => toggleNoteInput(wt.id)}
@@ -621,7 +682,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
                   gap: "4px",
                 }}
               >
-                {(wt.notes || wt.line_notes) && (
+                {translatedNote && (
                   <div
                     style={{
                       display: "flex",
@@ -631,7 +692,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
                   >
                     <FaInfoCircle className={styles.infoIcon} />
                     <span className={styles.notesText}>
-                      {wt.notes || wt.line_notes}
+                      {translatedNote}
                     </span>
                   </div>
                 )}

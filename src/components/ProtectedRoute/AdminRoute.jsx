@@ -5,7 +5,7 @@ const AdminRoute = ({ children }) => {
   const { user, role, loading } = useAuth();
 
   // 1. НАЙГОЛОВНІШЕ: Охоронець має ЧЕКАТИ, поки повністю завантажиться сесія та роль
-  if (loading || role === undefined || role === null) {
+  if (loading || (user && role == null)) {
     return (
       <div
         style={{

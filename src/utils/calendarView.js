@@ -55,14 +55,19 @@ export function calendarSummary(events, days) {
 }
 
 export function calendarUnassigned(event, days) {
+  if (["Ready", "Completed"].includes(event.status)) return false;
+  const jobs = event.work_types ?? [];
+  const pending = jobs.filter(work => !["Ready", "Completed"].includes(work.status));
+  if (jobs.length && !pending.length) return false;
   if (event.dayWorks) {
-    return !["Ready", "Completed"].includes(event.status) &&
-      (!event.dayWorks.length || event.dayWorks.some(work => work.assignees.length === 0));
+    return !event.dayWorks.length || event.dayWorks.some(row =>
+      !row.assignees.length && (!jobs.length || pending.some(work => work.id === row.id)));
   }
-  return !["Ready", "Completed"].includes(event.status) &&
-    !(days?.length
-      ? days.some(calendarDay => calendarWorkers({ ...event, calendarDay }).length > 0)
-      : calendarWorkers(event).length > 0);
+  // A worker on one job must not hide a different job that still needs a person.
+  const scope = days?.length ? days : [event.calendarDay || event.date];
+  if (pending.some(work => work.person_id == null && !hasCrew(work) &&
+      scope.includes(work.date || event.date))) return true;
+  return !scope.some(calendarDay => calendarWorkers({ ...event, calendarDay, work_types: pending }).length > 0);
 }
 
 // Split only an explicit trailing city; never discard unit or street text.

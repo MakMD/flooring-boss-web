@@ -51,6 +51,12 @@ test("signed-out sessions skip logs, repeated errors are throttled, transport fa
     assert.equal(calls.length,1);
     assert.equal(calls[0].route_in,"address");
     assert.doesNotThrow(() => recordScan("id", () => { throw Error("bad response"); }));
+    window.navigator = { onLine: false };
+    window.dispatchEvent(new CustomEvent("fb-api-error",
+      {detail: {area:"auth",operation:"token",status:0,method:"POST"}}));
+    assert.deepEqual(calls.pop().tags_in, ["API","auth","POST","token","OFFLINE"]);
+    window.dispatchEvent(new Event("vite:preloadError"));
+    assert.deepEqual(calls.pop().tags_in, ["RESOURCE","PRELOAD"]);
     auth("SIGNED_OUT", null);
     recordScan("id", () => ({kind:"failed",tags:["PREPARE"]}));
     assert.equal(calls.length,1);

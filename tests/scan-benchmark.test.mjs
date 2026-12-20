@@ -26,6 +26,14 @@ const issue = (result, code) => assert.ok(result.issues.some(item => item.code =
 const general = { row_index: null, scope: "general", original: "Use the west entrance.", ukrainian: "Скористайтеся західним входом." };
 const taskNote = { row_index: 1, scope: "work", original: "Do not use silicone over glue.", ukrainian: "Не наносьте силікон поверх клею." };
 
+test("address punctuation requires review, different units and unnumbered headers still stop", () => {
+  issue(buildResult(paired({}, {address:"123 Example Street Unit B"})), "ADDRESS_FORMAT_VARIANT");
+  for (const patch of [{address:"123 Example Street Unit C"}, {address:"123 Example Street Unit B",order_number:""}]) {
+    assert.throws(() => buildResult(paired({},patch)), error =>
+      error.code === "HEADER_CONFLICT" && error.message.includes("Сторінка 2: не збігається адреса"));
+  }
+});
+
 const paired = (first = {}, second = {}, secondGroup = 0) => [
   { image: 1, pdfGroup: 0, page: page({ page_count: 2, ...first }) },
   { image: 2, pdfGroup: secondGroup, page: page({ page_number: 2, page_count: 2, ...second }) },

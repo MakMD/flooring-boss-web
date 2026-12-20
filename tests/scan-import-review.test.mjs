@@ -104,6 +104,7 @@ test("Floor Show keeps one installation with included delivery, job notes and se
   assert.doesNotMatch(rows[1].notes, /\$/);
   assert.equal(rows.length, 3);
   assert.match(rows[1].notes, /з доставкою матеріалів/);
+  assert.doesNotMatch(rows[1].notes, /Fixture|Матеріал ·|Комплектуючі ·|859\.14 SF/);
   assert.deepEqual(rows[1].materials.map(item => [item.kind, item.work_id]), [["material", trade.id], ["accessory", trade.id]]);
   assert.equal(rows[0].excluded, true);
   assert.equal(rows[2].excluded, true);
@@ -246,7 +247,7 @@ test("Installation Costs imports five labor sublines and keeps their notes with 
   assert.equal(result.instructions.length, 2);
   assert.match(selected[1].notes, /Суміш надає монтажник/);
   assert.equal(selected[2].notes, "Водяні та газові лінії не включено.");
-  assert.match(selected[3].notes, /Flush Stair Nosing/);
+  assert.doesNotMatch(selected[3].notes, /Flush Stair Nosing/);
   assert.ok(!result.issues.some(issue => issue.code === "DUPLICATE_LINE_ID" || issue.code === "ROW_CONFLICT"));
 });
 

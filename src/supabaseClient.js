@@ -23,11 +23,18 @@ async function monitoredFetch(input, options) {
         const path = new URL(input?.url ?? input).pathname;
         const [, area, , name, rpc] = path.split("/");
         const operation = name === "rpc" ? rpc : name;
+        const authOperation = ["token", "user", "logout", "signup", "recover"].includes(name) ? name : "request";
+        const method = String(options?.method || input?.method || "GET").toUpperCase();
+        // A bucket or object name can be personal data. Use fixed labels only.
+        const storageOperation = name !== "object" ? "request" : rpc === "sign" ? "sign"
+          : rpc === "list" ? "list" : ["GET", "HEAD"].includes(method) ? "download"
+          : method === "DELETE" ? "remove" : ["POST", "PUT"].includes(method) ? "upload" : "request";
         if (!["record_diagnostic", "read_diagnostics"].includes(operation)) {
           const detail = {
-            status, method: options?.method || "GET",
+            status, method,
             area: ["rest","functions","auth","storage"].includes(area) ? area : "other",
-            operation: ["rest","functions"].includes(area) && /^[a-z][a-z_-]{1,60}$/.test(operation) ? operation : "request",
+            operation: area === "auth" ? authOperation : area === "storage" ? storageOperation :
+              ["rest","functions"].includes(area) && /^[a-z][a-z_-]{1,60}$/.test(operation) ? operation : "request",
           };
           window.dispatchEvent(new CustomEvent("fb-api-error", { detail }));
         }

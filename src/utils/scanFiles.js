@@ -63,9 +63,6 @@ function loadRenderingEngine() {
 }
 
 async function renderPdf(file, remainingPages, addPage) {
-  if (file.size > MAX_PDF_BYTES) {
-    throw new Error("PDF перевищує 24 МіБ.");
-  }
   const { getDocument } = await loadRenderingEngine();
   const task = getDocument({ data: await file.arrayBuffer(), isEvalSupported: false });
   const canvas = document.createElement("canvas");
@@ -114,6 +111,23 @@ async function renderPdf(file, remainingPages, addPage) {
 }
 
 export async function prepareScanFiles(files) {
+  // Reject an impossible batch before rasterizing even the first PDF.
+  if (files.length > MAX_PAGES) throw new Error("За раз можна сканувати до 10 сторінок PDF і фото разом.");
+  let photoBytes = 0;
+  for (const file of files) {
+    if (/^image\/hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name)) {
+      throw new Error("Фото «" + file.name + "» у форматі HEIC/HEIF. Експортуйте копію в JPEG або PDF. Оригінал залиште без змін.");
+    }
+    const pdf = isPdf(file);
+    if (pdf && (!file.size || file.size > MAX_PDF_BYTES)) {
+      throw new Error("PDF порожній або перевищує 24 МіБ: " + file.name);
+    }
+    if (!pdf && (!file.size || file.size > MAX_PAGE_BYTES)) {
+      throw new Error("Сторінка порожня або перевищує 8 МіБ: " + file.name);
+    }
+    if (!pdf) photoBytes += file.size;
+  }
+  if (photoBytes > MAX_TOTAL_BYTES) throw new Error("Підготовлені сторінки разом перевищують 24 МіБ.");
   const pages = [];
   const pageTextHints = [];
   const pagePdfGroups = [];
@@ -149,6 +163,7 @@ export function scanPageBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result.split(",")[1]);
+    reader.onabort = () => reject(new Error("Читання файла скасовано."));
     reader.onerror = () => reject(new Error("Не вдалося прочитати " + file.name));
     reader.readAsDataURL(file);
   });

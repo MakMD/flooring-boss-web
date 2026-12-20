@@ -4,6 +4,7 @@ import { lazy, Suspense } from "react";
 import {
   createBrowserRouter,
   RouterProvider,
+  useRouteError,
   Navigate,
 } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
@@ -44,6 +45,16 @@ const AdminPage = lazy(() => import("../../Pages/AdminPage"));
 const CalendarPage = lazy(() => import("../../Pages/CalendarPage"));
 const WorkerPortal = lazy(() => import("../../Pages/WorkerPortal"));
 const BuildersListPage = lazy(() => import("../../Pages/BuildersListPage"));
+
+function PeopleLoadError() {
+  const error = useRouteError();
+  const resource = /dynamic.*import|loading chunk|module script|preload css/i.test(error?.message ?? "");
+  return <section role="alert" style={{ padding: 24, textAlign: "center" }}>
+    <p>{resource ? "Не вдалося завантажити файли сторінки. Перевірте з’єднання." :
+      "Не вдалося відкрити список працівників."}</p>
+    <button type="button" onClick={() => window.location.reload()}>Оновити сторінку</button>
+  </section>;
+}
 
 // Розумний редирект для головної сторінки
 const IndexRedirect = () => {
@@ -147,6 +158,7 @@ const router = createBrowserRouter(
         },
         {
           path: "people",
+          errorElement: <PeopleLoadError />,
           element: (
             <AdminRoute>
               <PeopleSection />

@@ -1,8 +1,8 @@
 import { importedWorkAmount, plannedSquareFeet } from "./workDetails.js";
 import { scanRowTranslation } from "./scanTranslation.js";
-import { stripWorkPrices } from "./workerInstructions.js";
+import { stripWorkPrices, workerTaskInstructions } from "./workerInstructions.js";
 import { scanWorkName } from "./scanWorkName.js";
-import { isFlooringInstallation, localizedScanWorkName, scanMaterialLabel, scanRowCategory, scanWorkScope } from "./scanWorkScope.js";
+import { checkRowOperation, isFlooringInstallation, localizedScanWorkName, scanMaterialLabel, scanRowCategory, scanWorkScope } from "./scanWorkScope.js";
 
 const categoryLabels = {
   labor: "Робота",
@@ -44,10 +44,8 @@ export function scanImportReview(data, translationNeedsReview = false, templates
       row.line_notes || row.notes,
       localized && row.area && !/^(?:all areas|whole house|entire house)$/i.test(row.area.trim()) ? "Зона · " + row.area : "",
       ...(scope.notesByWork.get(row) ?? []).map(note => note.text),
-      ...materialsForWork.map(item => (item.kind === "accessory" ? "Комплектуючі · " : "Матеріал · ") +
-        [item.name, item.quantity == null ? "" : [item.quantity, item.unit].filter(Boolean).join(" ")].filter(Boolean).join(" · ")),
       fallback.scopeNotes,
-    ].map(stripWorkPrices).filter(Boolean))].join("\n");
+    ].map(part => row.category === "labor" ? workerTaskInstructions(part) : stripWorkPrices(part)).filter(Boolean))].join("\n");
     return {
       ...row,
       name,
@@ -83,6 +81,21 @@ export function scanImportReview(data, translationNeedsReview = false, templates
     issues.push("Перевірте рядки без визначеної категорії. Додайте їх, якщо це роботи.");
   }
 
+  sourceRows.forEach((row, index) => {
+    if (row.category === "labor" && checkRowOperation(row)) {
+      issues.push("Рядок " + (index + 1) + " · інструкція може стосуватися іншої роботи. Звірте її з джерелом.");
+    }
+  });
+
+  const chargeLines = new Map();
+  rows.forEach((row, index) => {
+    if (row.category !== "labor" || !row.name || !(row.amount > 0)) return;
+    const key = JSON.stringify([row.name.trim().toLowerCase(), row.quantity, row.unit, Number(row.amount)]);
+    const first = chargeLines.get(key);
+    if (first) issues.push(`Рядки ${first} і ${index + 1} мають однакові назву, кількість і суму. Звірте зони та перевірте, чи це дві окремі роботи.`);
+    else chargeLines.set(key, index + 1);
+  });
+
   // Different work lines can cover the same floor. Never sum their areas.
   const laborAreas = rows.filter((row) => row.category === "labor" && Number(row.sq_ft) > 0);
   const installationAreas = rows.filter((row, index) => row.category === "labor" && Number(row.sq_ft) > 0 &&
@@ -117,7 +130,7 @@ export function scanImportReview(data, translationNeedsReview = false, templates
 }
 
 export function scannedProjectSaveMessage(error) {
-  if (["PGRST202", "PGRST204", "42703"].includes(error?.code)) {
+  if (["PGRST202", "PGRST204", "PGRST205", "42P01", "42703"].includes(error?.code)) {
     return "У підключеній базі ще не ввімкнено збереження сканів. Дані й вибрані файли залишилися у відкритій формі.";
   }
   return error?.message || "Не вдалося зберегти сканований проєкт. Спробуйте ще раз.";
@@ -175,7 +188,7 @@ function scanPartyKey(name) {
 }
 
 const storeAliases = [
-  ["touchstone", "touchstone flooring", "touchtone", "touchtone flooring"],
+  ["touchstone", "touchstone flooring", "touchtone", "touchtone flooring", "touch stone flooring", "touch tone flooring"],
   ["show floor", "floor show", "floor show flooring"],
 ];
 

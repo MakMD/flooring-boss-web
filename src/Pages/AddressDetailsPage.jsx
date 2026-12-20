@@ -28,6 +28,7 @@ import toast from "react-hot-toast";
 import FileUpload from "../components/FileUpload/FileUpload";
 import AddressFileGallery from "../components/AddressFileGallery";
 import WorkerVisitBriefEditor from "../components/WorkerVisitBriefEditor";
+import { workerTaskInstructions } from "../utils/workerInstructions.js";
 import ScanDocumentDetails from "../components/ScanDocumentDetails.jsx";
 import { useAdminLists } from "../hooks/useAdminLists";
 import WorkTypesManager from "../components/WorkTypesManager/WorkTypesManager";
@@ -451,12 +452,10 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
   const aiNotes = addressData.ai_translation || "";
   const currentWorks = String(reviewWorks?.addressId) === String(addressId) ? reviewWorks.rows : [];
   const reviewText = [
-    aiNotes,
+    workerTaskInstructions(aiNotes),
     currentWorks.length && "Роботи для звірки\n" + currentWorks.map((work, index) =>
-      `${index + 1}. ${workDisplayName(work, "Робота")}\n${work.notes || work.line_notes || ""}`.trim()).join("\n\n"),
-    documentDetails?.materials?.length && "Матеріали\n" + documentDetails.materials.map(item =>
-      [item.name, item.quantity != null && `${item.quantity} ${item.unit || ""}`, item.work_name].filter(Boolean).join(" · ")).join("\n"),
-    documentDetails?.unresolved?.length && "Потребує звірки\n" + documentDetails.unresolved.map(note => note.text).join("\n"),
+      `${index + 1}. ${workDisplayName(work, "Робота")}\n${workerTaskInstructions(work.notes || work.line_notes)}`.trim()).join("\n\n"),
+    documentDetails?.unresolved?.length && "Потребує звірки\n" + documentDetails.unresolved.map(note => workerTaskInstructions(note.text)).filter(Boolean).join("\n"),
   ].filter(Boolean).join("\n\n");
   const notesLimit = embedded ? 240 : 360;
   const notesExcerpt = reviewText.split("\n").slice(0, 4).join("\n").slice(0, notesLimit);

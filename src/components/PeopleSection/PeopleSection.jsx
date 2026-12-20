@@ -11,6 +11,7 @@ import toast from "react-hot-toast";
 
 const PeopleSection = () => {
   const [people, setPeople] = useState([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   const [isEditing, setIsEditing] = useState(false);
@@ -22,6 +23,7 @@ const PeopleSection = () => {
 
   const fetchPeople = useCallback(async () => {
     setIsLoading(true);
+    setLoadFailed(false);
     try {
       const { data, error } = await supabase
         .from("people")
@@ -30,16 +32,18 @@ const PeopleSection = () => {
 
       if (error) throw error;
 
-      const safeData = data || [];
+      if (!Array.isArray(data)) throw new Error("Unexpected people list");
+      const safeData = data.filter(person => person?.id != null);
       const peopleWithStatus = safeData.map((person) => ({
         ...person,
+        name: String(person.name ?? ""),
+        phone: String(person.phone ?? ""),
         status: person.status || "active",
       }));
       setPeople(peopleWithStatus);
     } catch (error) {
       console.error("Помилка завантаження працівників:", error.message);
-      toast.error("Error fetching people.");
-      setPeople([]);
+      setLoadFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -167,6 +171,13 @@ const PeopleSection = () => {
           {isLoading ? (
             <div style={{ padding: "20px" }}>
               <SkeletonLoader count={6} />
+            </div>
+          ) : loadFailed ? (
+            <div role="alert">
+              <p>Не вдалося завантажити список працівників.</p>
+              <button type="button" className={commonStyles.buttonSecondary} onClick={fetchPeople}>
+                Спробувати ще раз
+              </button>
             </div>
           ) : activePeople.length > 0 ? (
             <>

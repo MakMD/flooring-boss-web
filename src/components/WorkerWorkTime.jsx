@@ -30,6 +30,8 @@ export default function WorkerWorkTime({ workId, workerId, day, editable, schedu
   const [retry, setRetry] = useState(0);
   const saving = useRef(false);
   const loadVersion = useRef(0);
+  useEffect(() => () => onSessionChange?.(null), [onSessionChange]);
+
   useEffect(() => {
     onSessionChange?.({ key: [workerId, workId, day].join("/"), started: Boolean(entry?.started_at) });
   }, [workerId, workId, day, entry?.started_at, onSessionChange]);

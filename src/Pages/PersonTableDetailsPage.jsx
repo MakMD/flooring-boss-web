@@ -231,6 +231,12 @@ const PersonTableDetailsPage = () => {
 
     // Підсумки (Totals)
     let finalY = doc.lastAutoTable.finalY + 15;
+    const adjustments = [person.has_holdback, person.has_wcb, person.has_gst].filter(Boolean).length;
+    const totalsHeight = adjustments ? (adjustments + 1) * 7 + 3 : 0;
+    if (finalY + totalsHeight > doc.internal.pageSize.getHeight() - 12) {
+      doc.addPage();
+      finalY = 20;
+    }
     doc.setFontSize(11);
 
     const addTotalRow = (label, amount, isBold = false) => {
@@ -262,7 +268,23 @@ const PersonTableDetailsPage = () => {
     // Відкриття файлу у новій вкладці для друку
     const pdfBlob = doc.output("blob");
     const blobUrl = URL.createObjectURL(pdfBlob);
-    window.open(blobUrl, "_blank");
+    let viewer;
+    try {
+      viewer = window.open(blobUrl, "_blank");
+    } catch {
+      // Embedded browsers can reject a new window.
+    }
+    if (!viewer) {
+      URL.revokeObjectURL(blobUrl);
+      toast("Браузер заблокував нову вкладку. Відкрийте завантажений PDF для друку.");
+      doc.save("invoice.pdf");
+      return;
+    }
+    const cleanup = window.setInterval(() => {
+      if (!viewer.closed) return;
+      window.clearInterval(cleanup);
+      URL.revokeObjectURL(blobUrl);
+    }, 5000);
   };
 
   if (loading || !person || !tableInfo) {

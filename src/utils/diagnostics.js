@@ -58,12 +58,18 @@ export function installDiagnostics(supabase) {
   const signal = controller.signal;
   window.addEventListener("error", e => {
     if (e.target === window) recordError(e.error, "JS", e.lineno, e.colno);
-    else if (["IMG","LINK","SCRIPT"].includes(e.target?.tagName)) report("error", ["RESOURCE", e.target.tagName]);
+    else if (["IMG","LINK","SCRIPT"].includes(e.target?.tagName)) {
+      const rel = e.target.rel?.toUpperCase();
+      const kind = ["MODULEPRELOAD", "STYLESHEET"].includes(rel) ? [rel] : [];
+      report("error", ["RESOURCE", e.target.tagName, ...kind]);
+    }
   }, { capture: true, signal });
+  window.addEventListener("vite:preloadError", () => report("error", ["RESOURCE","PRELOAD"]), {signal});
   window.addEventListener("unhandledrejection", e => recordError(e.reason, "PROMISE"), {signal});
   window.addEventListener("fb-api-error", e => {
     const { area, operation, method, status } = e.detail;
-    report("error", ["API", area, method, operation], {status});
+    const connection = status === 0 ? [window.navigator?.onLine === false ? "OFFLINE" : "NO_RESPONSE"] : [];
+    report("error", ["API", area, method, operation, ...connection], {status});
   }, {signal});
   return () => { data.subscription.unsubscribe(); controller.abort(); client = null; };
 }
@@ -106,7 +112,7 @@ export function savedReport(values) {
     renamed: r => r.name !== r.scanName,
     notes: r => r.notes !== r.scanNotes,
     selection: r => r.excluded !== r.scanExcluded,
-    amount: r => r.amountEdit !== undefined,
+    amount: r => r.amountEdit !== undefined && (r.amount == null || !String(r.amountEdit).trim() || Number(String(r.amountEdit).replace(",", ".")) !== Number(r.amount)),
   })) {
     const edits = rows.filter(changed);
     if (edits.length) {

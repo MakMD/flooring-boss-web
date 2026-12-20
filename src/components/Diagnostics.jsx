@@ -8,6 +8,11 @@ const titles = {
   saved: "Проєкт збережено", save_failed: "Помилка збереження",
 };
 const labels = {
+  HEADER_CONFLICT: "Не збігаються заголовки сторінок", TOTAL_NOT_CHECKABLE: "Недостатньо даних для звірки підсумку",
+  TRANSLATION_UNIT_SF: "Звірити квадратні фути", TRANSLATION_UNIT_FT: "Звірити довжину у футах",
+  HEADER_ADDRESS: "Адреса", HEADER_STORE: "Магазин", HEADER_BUILDER: "Білдер", HEADER_NUMBER: "Номер наряду",
+  OFFLINE: "Браузер без мережі", NO_RESPONSE: "Немає відповіді сервера", PRELOAD: "Збій завантаження модуля",
+  STYLESHEET: "Стилі", MODULEPRELOAD: "Модуль сторінки",
   API: "Запит", RESOURCE: "Ресурс", JS: "JavaScript", PROMISE: "Необроблена помилка", REACT: "Інтерфейс",
   PREPARE: "Не вдалося підготувати файл", SCAN_API: "Запит до сканера", NORMALIZE: "Обробка результату",
   CHECK_SOURCE: "Перевірити джерело", SAVE: "Збереження проєкту", TRANSLATION: "Непевний переклад",
@@ -87,7 +92,7 @@ export default function Diagnostics({ scans }) {
         <strong>{titles[item.kind]} {item.scan_id && " · #" + item.scan_id.slice(0, 8)}</strong>
         <time dateTime={item.occurred_at}>{new Date(item.occurred_at).toLocaleString("uk-UA")} · /{item.route}</time>
         {item.tags.length > 0 && <p>{item.tags.map(label).join(" · ")}</p>}
-        <small>{Object.entries(item.metrics).map(([key, n]) => units[key] + " " + n).join(" · ")}</small>
+        <small>{Object.entries(item.metrics).map(([key, n]) => key === "status" && n === 0 ? "Без HTTP-відповіді" : units[key] + " " + n).join(" · ")}</small>
         {item.project_id && <Link to={"/address/" + item.project_id}>Звірити зі збереженим проєктом →</Link>}
       </article>)}
       <div className={styles.actions}>
