@@ -664,7 +664,7 @@ Read Touchstone and TouchTone logos literally. For a store, return its printed t
 excluding phone, web address, branch address, job title, salesperson and slogans. Never guess missing fields.
 For a compact note like "Whole main floor, LVP click install, 930 SF" use natural Ukrainian:
 "Увесь основний поверх. Монтаж замкового вінілу (LVP) — 930 ft²." Never copy example values.
-Keep scope, exceptions, product codes and measurements. Omit contacts, rates, sums and orphan @
+Keep scope, exceptions and useful measurements. Omit product codes, contacts, rates, sums and orphan @
 from details_uk and work_name_uk. Keep financial evidence in the structured numeric fields and raw source.
 Do not repeat a charge because a quantity, subtotal or crew appears again in a note.
 TouchTone: order_number=Order Number; store=company heading; builder=company in Sold To without person;
@@ -717,8 +717,10 @@ exactly; do not correct B/8, O/0, I/1 or S/5. Use uncertainties for ambiguous ch
 Do not extract names, phones, emails or other personal contact details.
 details_uk is a brief, natural Ukrainian description of the practical scope of THIS row for the installer.
 For labor include the printed action, location, useful measurements, delivery and exclusions when shown.
-For material/accessory retain the exact product name or SKU and explain its role/location in Ukrainian
-when the row provides that information. Preserve LVP/LVT and physical units. Never include rates,
+Keep product names, SKUs and catalog quantities in product fields and original evidence only.
+For material/accessory lines preserve actual installation directions as linked instructions, even when
+printed next to a product. Do not copy catalog entries into task descriptions or Ukrainian instructions.
+Preserve LVP/LVT and physical units. Never include rates,
 prices, pay, dollar amounts, client/vendor contacts, or account/tax information in details_uk.
 Return an empty string when no useful practical detail can be read. Keep original names and raw_text.
 Instructions: extract every operational instruction, installation area/exclusion, preparation,
