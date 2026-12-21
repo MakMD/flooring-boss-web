@@ -1,8 +1,59 @@
+import { scanChecks } from "./scanChecks.js";
 import { importedWorkAmount, plannedSquareFeet } from "./workDetails.js";
 import { scanRowTranslation } from "./scanTranslation.js";
 import { stripWorkPrices, workerTaskInstructions } from "./workerInstructions.js";
 import { scanWorkName } from "./scanWorkName.js";
-import { checkRowOperation, isFlooringInstallation, localizedScanWorkName, scanMaterialLabel, scanRowCategory, scanWorkScope } from "./scanWorkScope.js";
+import { checkRowOperation, isFlooringInstallation, localizedScanWorkName, scanMaterialLabel, scanRowCategory, scanWorkScope, surfaceScope } from "./scanWorkScope.js";
+
+// Drop repeated summaries only. Linked source instructions remain verbatim for the evidence check.
+const phrase = text => text.toLowerCase().replace(/[.!;]+$/u, "").replace(/\s+/gu, " ").trim()
+  .replace(/монтажник (?:має |повинен )?(?:постачає та встановлює|надати та встановити|поставити та встановити)/gu, "монтажник постачає та встановлює")
+  .replace(/вирівнювання та шліфування підлоги \(вирівнювальну суміш надає монтажник\)/gu,
+    "вирівнювання та шліфування підлоги; вирівнювальну суміш надає монтажник");
+const sentences = text => text.split(/(?<=[.!?])\s+|\n+/u).filter(Boolean);
+function taskNotes(parts, summary, area) {
+  const notes = [...new Set(parts.map(workerTaskInstructions).filter(Boolean))];
+  const known = new Set(notes.flatMap(sentences).map(phrase));
+  const intro = sentences(workerTaskInstructions(summary)).filter(sentence => {
+    const key = phrase(sentence);
+    if (known.has(key)) return false;
+    known.add(key);
+    return true;
+  });
+  const zone = workerTaskInstructions(area);
+  const body = [...intro, ...notes].join("\n");
+  const places = {
+    "main floor": "Основний поверх", "whole main floor": "Увесь основний поверх",
+    "basement floor + landing only": "Лише підлога підвалу та майданчик",
+    "basement floor: rec room": "Цокольний поверх: кімната відпочинку",
+    "stairs to basement": "Сходи до підвалу", "washer and dryer": "Пральна машина та сушарка",
+  };
+  const place = zone.replace(/^Зона:\s*/u, "");
+  const label = Object.hasOwn(places, phrase(place)) ? places[phrase(place)] : place;
+  const showZone = label && !phrase(body).split(/[\n.!?]+/u).some(line =>
+    line.trim() === phrase(label) || line.trim().startsWith(phrase(label) + " — "));
+  return [...new Set([intro.join(" "), showZone && "Зона: " + label, ...notes].filter(Boolean))].join("\n");
+}
+
+function separateFloorArea(rows, data) {
+  if (rows.length !== 2 || data.validation?.labor_total_check !== "matched" ||
+      rows.some(row => row.sources?.length !== 1 || !Number.isFinite(row.quantity) ||
+        Math.abs(row.quantity * 100 - Math.round(row.quantity * 100)) > 1e-6) ||
+      data.issues?.some(i => ["VERIFICATION_DISAGREEMENT", "MISSING_NUMERIC_EVIDENCE", "ROW_CONFLICT",
+        "MISSING_ROW_EVIDENCE", "UNCONFIRMED_OVERLAP", "DUPLICATE_LINE_ID", "MISSING_PAGES"].includes(i.code))) return null;
+  const zones = rows.map(row => row.area?.trim() || "");
+  if (rows.some((row, i) => !row.sources[0]?.raw_text?.toLowerCase().replace(/\s+/g, " ")
+    .includes(zones[i].toLowerCase()))) return null;
+  if (!zones.some(zone => /^(?:whole |entire )?main floor$/i.test(zone)) ||
+      !zones.some(zone => /^basement(?: floor)?(?: \+ landing)?(?: only)?$/i.test(zone))) return null;
+  const sources = rows.map(row => row.sources?.[0]);
+  if (!sources[0]?.image || sources[0].image !== sources[1]?.image ||
+      !sources.every(s => s.line) || sources[0].line === sources[1].line ||
+      !rows.every(row => row.unit === "SF" && row.quantity === row.sq_ft && row.quantity > 1 &&
+        row.rate > 0 && row.amount > 0 && Math.abs(Math.round(row.quantity * row.rate * 100) - Math.round(row.amount * 100)) <= 1)) return null;
+  const sum = rows.reduce((total, row) => total + Math.round(row.quantity * 100), 0) / 100;
+  try { return plannedSquareFeet(sum); } catch { return null; }
+}
 
 const categoryLabels = {
   labor: "Робота",
@@ -17,6 +68,7 @@ export function scanImportReview(data, translationNeedsReview = false, templates
     .filter(row => row && typeof row === "object")
     .map(row => ({ ...row, category: scanRowCategory(row) }));
   const instructions = Array.isArray(data.instructions) ? data.instructions : [];
+  for (const row of sourceRows) row.surfaceScope = surfaceScope(row, instructions);
   const scope = scanWorkScope(sourceRows, instructions, data.semantic);
   const linkedMaterials = new Map();
   const materials = sourceRows.filter(row => ["material", "accessory"].includes(row.category)).map(row => {
@@ -39,13 +91,14 @@ export function scanImportReview(data, translationNeedsReview = false, templates
     const materialsForWork = linkedMaterials.get(row) ?? [];
     const knownCategory = Object.hasOwn(categoryLabels, row.category);
     const excluded = knownCategory && row.category !== "labor";
-    const notes = [...new Set([
-      row.details_uk || row.category === "labor" ? translation : "",
+    const area = localized && row.area && !/^(?:all areas|whole house|entire house)$/i.test(row.area.trim()) ? "Зона · " + row.area : "";
+    const parts = [
       row.line_notes || row.notes,
-      localized && row.area && !/^(?:all areas|whole house|entire house)$/i.test(row.area.trim()) ? "Зона · " + row.area : "",
       ...(scope.notesByWork.get(row) ?? []).map(note => note.text),
       fallback.scopeNotes,
-    ].map(part => row.category === "labor" ? workerTaskInstructions(part) : stripWorkPrices(part)).filter(Boolean))].join("\n");
+    ];
+    const notes = row.category === "labor" ? taskNotes(parts, translation, area)
+      : [...new Set([row.details_uk ? translation : "", ...parts].map(stripWorkPrices).filter(Boolean))].join("\n");
     return {
       ...row,
       name,
@@ -96,14 +149,20 @@ export function scanImportReview(data, translationNeedsReview = false, templates
     else chargeLines.set(key, index + 1);
   });
 
-  // Different work lines can cover the same floor. Never sum their areas.
-  const laborAreas = rows.filter((row) => row.category === "labor" && Number(row.sq_ft) > 0);
+  // Installation, prep and removal may overlap. Require explicitly disjoint levels.
+  const laborAreas = rows.filter((row) => row.category === "labor" && !row.surfaceScope && Number(row.sq_ft) > 0);
   const installationAreas = rows.filter((row, index) => row.category === "labor" && Number(row.sq_ft) > 0 &&
     isFlooringInstallation(sourceRows[index]));
   const areaRows = installationAreas.length && installationAreas.every(row => row.sources?.length) ? installationAreas : laborAreas;
+  const splitArea = installationAreas.length === sourceRows.filter(row => row.category === "labor" && isFlooringInstallation(row)).length
+    ? separateFloorArea(installationAreas, data) : null;
   let plannedArea = null;
   let plannedAreaSource = null;
-  if (areaRows.length === 1) {
+  const possibleMinimum = areaRows.length === 1 && Number(areaRows[0].sq_ft) === 1 &&
+    materials.some(item => item.kind === "material" && item.unit === "SF" && Number(item.quantity) > 1);
+  if (possibleMinimum) {
+    issues.push("В ордері 1 ft² роботи й більша площа матеріалу. Звірте фактичну площу монтажу.");
+  } else if (areaRows.length === 1) {
     try {
       const row = areaRows[0];
       plannedArea = plannedSquareFeet(row.sq_ft);
@@ -111,17 +170,42 @@ export function scanImportReview(data, translationNeedsReview = false, templates
     } catch {
       issues.push("Площа з ордера потребує ручної перевірки.");
     }
+  } else if (splitArea) {
+    plannedArea = splitArea;
+    plannedAreaSource = { name: "Основний поверх + підвал", image: installationAreas[0].sources[0].image };
+    issues.push("Площу складено з двох зон (основний поверх і підвал). Звірте межі зон.");
   } else if (areaRows.length > 1) {
     issues.push("У кількох роботах указано площу. Звірте загальну площу з ордером і введіть її вручну.");
   }
   if (rows.length === 0) issues.push("Звірте ордер перед збереженням проєкту без робіт.");
 
-  const confirmedArea = installationAreas.length === 1 && installationAreas[0].sources?.length &&
-    (Array.isArray(data.issues) ? data.issues : []).every(issue => !["ROW_CONFLICT", "DUPLICATE_LINE_ID", "UNCONFIRMED_OVERLAP",
-      "MISSING_NUMERIC_EVIDENCE", "MISSING_ROW_EVIDENCE", "MISSING_PAGES", "VERIFICATION_DISAGREEMENT"].includes(issue?.code))
-    ? plannedArea : null;
+  const installation = installationAreas[0];
+  const areaIssues = Array.isArray(data.issues) ? data.issues : [];
+  const reliableArea = installationAreas.length === 1 && installation.sources?.length &&
+    sourceRows.filter(row => row.category === "labor" && isFlooringInstallation(row)).length === 1 &&
+    areaIssues.every(issue => {
+      if (["MISSING_NUMERIC_EVIDENCE", "MISSING_ROW_EVIDENCE"].includes(issue?.code)) {
+        const [, id, field] = /^work_types\.([^.]+)(?:\.(\w+))?$/.exec(issue.path || "") || [];
+        return Boolean(id && installation.id && (id !== installation.id || ["rate", "amount"].includes(field)));
+      }
+      return !["ROW_CONFLICT", "DUPLICATE_LINE_ID", "UNCONFIRMED_OVERLAP",
+        "MISSING_PAGES", "PDF_LABOR_MISMATCH"].includes(issue?.code);
+    });
+  const disagreement = areaIssues.some(issue => issue.code === "VERIFICATION_DISAGREEMENT");
+  const confirmedArea = reliableArea && !disagreement ? plannedArea : null;
+  // The second read may differ only in wording. Prefill for review only if
+  // the linked product and the installation independently print the same area.
+  const repeatedArea = reliableArea && disagreement && plannedArea > 0 &&
+    materials.some(item => item.kind === "material" && item.work_id && item.work_id === installation.id &&
+      item.unit === "SF" && Number(item.quantity) === plannedArea && item.sources.length &&
+      !areaIssues.some(issue => issue.path === "work_types." + item.id + ".quantity"));
+  if (repeatedArea) issues.push("Площу взято з двох однакових значень. Звірте її з нарядом.");
+  const evidenceStatus = scanChecks(data, rows, scope, issues);
   return {
+    evidenceStatus,
+    sourceRowCount: sourceRows.length, laborRowCount: sourceRows.filter(row => row.category === "labor").length,
     rows, plannedArea, plannedAreaSource, confirmedArea, materials,
+    prefillArea: splitArea ?? (repeatedArea ? plannedArea : confirmedArea),
     generalInstructions: scope.general.map(note => note.text).join("\n"),
     otherTrades: scope.otherTrades, unresolved: scope.unresolved,
     jobNumber: data.job_number || "", reference: data.reference || "",
@@ -144,6 +228,13 @@ export async function verifyScannedProjectSchema(client, withDetails = false) {
     const { error: detailsError } = await client.from("work_order_scan_details").select("address_id").limit(0);
     if (detailsError) throw new Error(scannedProjectSaveMessage(detailsError));
   }
+}
+
+export function scanTotalDiffers(value, printed) {
+  if (value == null || String(value).trim() === "" || printed == null) return false;
+  const entered = Number(value);
+  return Number.isFinite(entered) && Number.isFinite(Number(printed)) &&
+    Math.round(entered * 100) !== Math.round(Number(printed) * 100);
 }
 
 export function scannedRowAmount(row) {
@@ -187,9 +278,11 @@ function scanPartyKey(name) {
     .replace(/(?: +(ltd|limited|inc|incorporated|corp|corporation))+$/, "");
 }
 
+const floorShowNames = ["show floor", "floor show", "floor show flooring"];
 const storeAliases = [
-  ["touchstone", "touchstone flooring", "touchtone", "touchtone flooring", "touch stone flooring", "touch tone flooring"],
-  ["show floor", "floor show", "floor show flooring"],
+  ["touchstone", "touchtone canada", "touchstone canada", "touchstone flooring", "touchtone", "touchtone flooring", "touch stone flooring", "touch tone flooring"],
+  ["on side restoration services", "on side restoration", "onside restoration", "onside restoration services"],
+  floorShowNames,
 ];
 
 export function matchScanParty(name, options = [], kind = "builder") {
@@ -202,6 +295,25 @@ export function matchScanParty(name, options = [], kind = "builder") {
   if (!aliases) return null;
   const candidates = options.filter((option) => aliases.includes(scanPartyKey(option.name)));
   return candidates.length === 1 ? candidates[0] : null;
+}
+
+// Floor Show uses Reference for the builder. Other templates can put job codes there.
+export function scanBuilder(data, builders = []) {
+  const printed = /^(?:n\/a|unknown(?: builder)?|none|—|-)$/i.test(data.builder_name?.trim()) ? "" : data.builder_name?.trim() || "";
+  const floorShow = data.evidence?.some(page => page.template === "floor_show") ||
+    floorShowNames.includes(scanPartyKey(data.store_name));
+  const reference = floorShow ? data.reference?.trim() || "" : "";
+  const name = printed || reference;
+  const key = value => scanPartyKey(value).replace(/^street side(?= |$)/, "streetside")
+    .replace(/^streetside developments?$/, "streetside");
+  if (printed && reference && key(printed) !== key(reference)) {
+    return { name: printed + " / " + reference, match: null };
+  }
+  // A regional alias must never select the Edmonton branch for another city.
+  const edmonton = /\b(?:edmonton|edm)\b/i.test(data.address || "");
+  const candidates = key(name) ? (builders ?? []).filter(builder => key(builder.name) === key(name) ||
+    (edmonton && key(name) === "streetside" && /^streetside developments? (?:edm|edmonton)$/.test(key(builder.name)))) : [];
+  return { name, match: candidates.length === 1 ? candidates[0] : null };
 }
 
 function rowIdentity(row) {

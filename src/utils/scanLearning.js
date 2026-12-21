@@ -10,7 +10,7 @@ function safeTitle(value) {
 }
 
 // Match the original labor scope, never the project address, quantity or rate.
-async function exampleFor(row, evidence) {
+async function exampleFor(row, evidence, namespace) {
   if (row.category !== "labor" || !row.unit || row.unit === "UNKNOWN") return null;
   const template = evidence?.find(page => page.image === row.sources?.[0]?.image)?.template;
   if (!Object.hasOwn(templates, template)) return null;
@@ -20,6 +20,7 @@ async function exampleFor(row, evidence) {
   const source = [templates[template], title, area, row.unit].filter(Boolean).join(" · ");
   if (!safeTitle(source)) return null;
   const parts = [template, title, clean(row.description), area, row.unit];
+  if (namespace) parts.unshift(namespace);
   const input = JSON.stringify(parts.map(s => s.normalize("NFKC").toLowerCase()));
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
   return {
@@ -28,9 +29,13 @@ async function exampleFor(row, evidence) {
   };
 }
 
-export async function applyNameRules(client, rows, evidence) {
+export async function applyNameRules(client, rows, evidence, user) {
   try {
-    const examples = await Promise.all(rows.map(row => exampleFor(row, evidence)));
+    const { tenant_id, company_id, organization_id } = user?.app_metadata ?? {};
+    const org = [tenant_id, company_id, organization_id];
+    // Existing single-business deployments have a dedicated project.
+    const namespace = org.some(id => id != null) ? JSON.stringify(org) : "";
+    const examples = await Promise.all(rows.map(row => exampleFor(row, evidence, namespace)));
     const keys = [...new Set(examples.filter(Boolean).map(item => item.fingerprint))];
     if (!keys.length) return rows;
     const { data, error } = await client.rpc("match_scan_names", { keys_in: keys })

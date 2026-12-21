@@ -9,7 +9,7 @@ const trades = {
   hardwood: "Hardwood",
 };
 const terms = {
-  lvp: /\b(?:LVP|LVT|vinyl plank|vinyl flooring)\b/i,
+  lvp: /\b(?:LVP|LVT|LVF|vinyl plank|vinyl flooring)\b/i,
   carpet: /\bcarpet\b/i,
   tile: /\b(?:tile|ceramic|porcelain)\b/i,
   laminate: /\blaminate\b/i,
@@ -27,6 +27,22 @@ const nonspecificArea = /^(?:all areas|entire (?:house|home)|whole (?:house|home
 const install = /\b(?:install(?:ation|ing)?|lock(?:ing)?|lay(?:ing)?|labou?r)\b/i;
 const otherAction = /\b(?:remove|removal|repair|dispos(?:e|al)|prep(?:aration)?|delivery|levell?ing|sand(?:ing)?|stairs?|treads?|risers?|nosing|replacement|replace|reinstall|patch|caulk|silicone)\b/i;
 const operationOnly = /^(?:install(?:ation)?|labou?r|work|task|unknown)$/i;
+const wallWork = /\b(?:feature wall|accent wall|wall installation|install(?:ation)? on (?:the )?wall)\b|акцентн\p{L}* стін/iu;
+const ceilingWork = /\b(?:ceiling install(?:ation)?|install(?:ation)? on (?:the )?ceiling)\b/i;
+
+// A repeated LVP labor title can describe a wall. Use only its own explicit
+// operation note, never a direction such as "point arrows towards the ceiling".
+export function surfaceScope(row, instructions) {
+  if (row.category !== "labor") return "";
+  const own = instructions.filter(note => note?.scope === "work" && row.id &&
+    note.work_type_id === row.id && /\b(?:wall installation|ceiling install(?:ation)?)\b/i.test(note.original));
+  const text = [row.name, row.description, ...own.map(note => note.original)].join(" ");
+  if (/\b(?:do not|no|except|exclude[ds]?|by others)\b/i.test(text)) return "";
+  if (ceilingWork.test(text)) return "ceiling";
+  if (wallWork.test(text)) return /\bchevron\b/i.test(text) ? "wall-chevron" : "wall";
+  return "";
+}
+const nonFloorWork = /\b(?:underlay(?:ment)?|patch(?:ing)?|skim coat|upcharge|surcharge|reducer|transition|stairnosing)\b/i;
 const stairWork = /\b(?:stairs?|staircase|treads?|risers?|stringers?)\b/i;
 
 const clean = value => typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
@@ -44,6 +60,8 @@ function tradeFor(row) {
 
 export function scanRowCategory(row) {
   if (row.category === "labor") return "labor";
+  // An uncertain fitting task must remain available for manual selection.
+  if (row.category === "unknown" && install.test([row.name, row.description].join(" "))) return "unknown";
   if (row.category === "accessory" ||
       (["miscellaneous", "unknown", "material"].includes(row.category) && accessory.test(row.name ?? ""))) {
     return "accessory";
@@ -55,8 +73,8 @@ export function isFlooringInstallation(row) {
   const printed = [row.name, row.description].map(clean).filter(Boolean);
   const includedDelivery = /\b(?:with|includes?) materials? delivery\b/i;
   const actions = printed.join(" ").replace(includedDelivery, "");
-  return Boolean(tradeFor(row) && printed.some(part => install.test(part) && !operationOnly.test(part)) &&
-    !otherAction.test(actions) && !/^(?:not|no|do not|delivery|deliver|silicone|caulk)\b/i.test(clean(row.name)));
+  return Boolean(!row.surfaceScope && !ceilingWork.test(actions) && tradeFor(row) && printed.some(part => install.test(part) && !operationOnly.test(part)) &&
+    !wallWork.test(actions) && !nonFloorWork.test(actions) && !otherAction.test(actions) && !/^(?:not|no|do not|delivery|deliver|silicone|caulk)\b/i.test(clean(row.name)));
 }
 
 export function localizedScanWorkName(row) {
@@ -71,15 +89,25 @@ export function localizedScanWorkName(row) {
   }[normalized(area)];
   if (isFlooringInstallation(row)) {
     const trade = tradeFor(row);
+    const action = [row.name, row.description].join(" ");
     let title = names[trade];
+    if (trade === "lvp" && /\bLVF\b/i.test(action)) {
+      title = /\bfloating\b/i.test(action) ? "Плаваючий монтаж вінілу (LVF)" : "Монтаж вінілового покриття (LVF)";
+    }
     if (trade === "lvp") {
       const source = evidence(row);
       if (/\b(?:glue[ -]?down|full[ -]?spread)\b/i.test(source)) title = "Монтаж клейового вінілу (Glue Down LVP)";
       else if (/\b(?:lock(?:ing)?|click)\b/i.test(source)) title = "Монтаж замкового вінілу (LVP)";
     }
-    return [title, localizedArea].filter(Boolean).join(" — ");
+    const pattern = /\bherringbone\b/i.test(action) ? "ялинка" : /\bchevron\b/i.test(action) ? "шеврон" : "";
+    return [title, pattern, localizedArea].filter(Boolean).join(" — ");
   }
   const modelName = clean(stripWorkPrices(row.work_name_uk));
+  if (row.surfaceScope && tradeFor(row) === "lvp" && install.test(evidence(row)) && !otherAction.test(evidence(row))) {
+    if (row.surfaceScope === "ceiling") return /стел/iu.test(modelName) ? modelName : "Монтаж LVP на стелю";
+    if (/стін/iu.test(modelName) && (row.surfaceScope !== "wall-chevron" || /шеврон/iu.test(modelName))) return modelName;
+    return "Монтаж LVP на стіну" + (row.surfaceScope === "wall-chevron" ? " — шеврон" : "");
+  }
   return /\p{Script=Cyrillic}/u.test(modelName) && modelName.length <= 160 ? modelName : "";
 }
 
@@ -104,13 +132,14 @@ function uniqueRows(items) {
 }
 
 // Physical row numbers can drift when a printed line contains material and labor.
+const transition = /\b(?:reducers?|transitions?)\b|перехідник|перехідн\p{L}* профіл|поріж/iu;
+const siliconeBan = /\b(?:do not|don't|never|no)\s+(?:(?:apply|use|install)\s+)?silicone\b|не\s+(?:нанос|застосов|використов)\p{L}*\s+силікон/iu;
 const operations = [
   { note: /\b(?:floor (?:levell?(?:ing|er)|sanding)|level(?:l?ing)? and sanding)\b|вирівнюв|шліфув/i,
-    job: /\b(?:prep(?:aration)?|levell?ing|sanding)\b|підготовк|вирівнюв|шліфув/i },
+    job: /\b(?:prep(?:aration)?|levell?ing|sanding|patch(?:ing)?|skim coat)\b|підготовк|вирівнюв|шліфув|шпаклюв/i },
   { note: /\b(?:water|gas|plumbing)(?:\s+(?:or|and|\/)\s+\w+)?\s+lines?\b|водопровідн|газов[іих]+ ліні/i,
     job: /\b(?:appliances?|washer|dryer|fridge|stove)\b|переміщення техніки|пральн\p{L}* машин/iu },
-  { note: /\b(?:reducers?|transitions?)\b|перехідник|поріж/i,
-    job: /\b(?:reducers?|transitions?)\b|перехідник|поріж/i },
+  { note: transition, job: transition },
 ];
 
 // A free-text row can contain two instructions. Flag a mismatch for the
@@ -129,6 +158,8 @@ function operationTarget(note, physical, labor, route) {
   const matches = labor.filter(row => hints[0].job.test([row.name, row.description, row.work_name_uk].join(" ")) &&
     !scopeClashes(normalized(physical?.area), normalized(row.area)) &&
     (!physical?.sources?.length || !row.sources?.length || sharePage(physical, row)));
+  // Prep by area and leveler by bag may coexist. Keep a valid printed attachment.
+  if (matches.length > 1 && matches.includes(physical) && (!route?.work_id || route.work_id === physical.id)) return physical;
   if (matches.length !== 1 || (route?.work_id && route.work_id !== matches[0].id)) return null;
   return matches[0];
 }
@@ -136,6 +167,7 @@ function operationTarget(note, physical, labor, route) {
 export function scanWorkScope(rows, instructions, semantic) {
   const labor = rows.filter(row => row.category === "labor");
   const installations = labor.filter(isFlooringInstallation);
+  const walls = labor.filter(work => work.surfaceScope?.startsWith("wall"));
   const materials = rows.filter(row => row.category === "material" || row.category === "accessory");
   const materialLinks = new Map();
   const notesByWork = new Map();
@@ -157,13 +189,16 @@ export function scanWorkScope(rows, instructions, semantic) {
     }))];
     const trade = tradeFor(material) || (hintedTrades.length === 1 ? hintedTrades[0] : null);
     const area = normalized(material.area);
-    const compatible = installations.filter(work => (!trade || trade === tradeFor(work)) &&
+    const onWall = physicalNotes.some(note => wallWork.test(note.original || note.ukrainian));
+    const compatible = (onWall ? walls : installations).filter(work => (!trade || trade === tradeFor(work)) &&
       !scopeClashes(area, normalized(work.area)));
     const exactArea = compatible.filter(work => area && area === normalized(work.area));
     const sameLine = [...new Set([...compatible, ...labor.filter(work => material.category === "accessory" &&
       stairWork.test([work.name, work.description].join(" ")) && !scopeClashes(area, normalized(work.area)))])]
       .filter(work => sharePage(material, work, true));
-    const sameQuantity = exactArea.filter(work => material.unit === "SF" && work.unit === "SF" &&
+    const sameQuantity = compatible.filter(work =>
+      (exactArea.includes(work) || (trade && sharePage(material, work) && (!area || !normalized(work.area)))) &&
+      material.unit === "SF" && work.unit === "SF" &&
       Number(material.quantity) > 0 && Number(material.quantity) === Number(work.quantity) &&
       (trade || sharePage(material, work)));
     let match;
@@ -189,8 +224,102 @@ export function scanWorkScope(rows, instructions, semantic) {
       entries.push(note);
       notesByWork.set(work, entries);
     };
-    if (note.scope === "unknown") {
+    const text = clean(note.original || note.ukrainian);
+    const compatible = installations.filter(work =>
+      (!tradeList.length || tradeList.includes(tradeFor(work))) &&
+      !scopeClashes(normalized(physical?.area), normalized(work.area)) &&
+      (!physical?.sources?.length || !work.sources?.length || sharePage(physical, work)));
+    const single = compatible.length === 1 ? compatible[0] : null;
+    const agrees = work => work && (!route?.work_id || route.work_id === work.id);
+
+    // Floor Show prints scope on a product above its SF and PC labor lines.
+    // Only use a contiguous, same-image group. Never cross the next product.
+    if (note.scope === "work" && physical?.category === "material" && !explicitTrades.length &&
+        tradeFor(physical) === "lvp" && physical.unit === "SF" && !wallWork.test(text)) {
+      const group = [];
+      for (let k = rows.indexOf(physical) + 1; k < rows.length; k++) {
+        const row = rows[k];
+        if (row.category !== "labor" || !sharePage(physical, row)) break;
+        if (tradeFor(row) === "lvp" && !scopeClashes(normalized(physical.area), normalized(row.area))) group.push(row);
+      }
+      const stairInstall = row => stairWork.test([row.name, row.description].join(" ")) &&
+        !/\b(?:remov\w*|repair|upcharge|surcharge|disposal)\b/i.test(row.name + " " + row.description);
+      const stairs = group.filter(stairInstall);
+      // Some tickets put the stair charge first. Require an explicit model
+      // link and a single compatible stair task on this page in that case.
+      if (!stairs.length && route?.work_id) {
+        const candidates = labor.filter(row => stairInstall(row) && tradeFor(row) === "lvp" &&
+          sharePage(physical, row) && !scopeClashes(normalized(physical.area), normalized(row.area)));
+        if (candidates.length === 1 && candidates[0].id === route.work_id &&
+            rows.indexOf(candidates[0]) + 1 === rows.indexOf(physical)) stairs.push(candidates[0]);
+      }
+      const floors = group.filter(row => compatible.includes(row) && row.unit === "SF");
+      const stairNote = stairWork.test(text);
+      const layout = /\b(?:layout|front to back|perpendicular|degree angle|install (?:the )?.*floor)\b/i.test(text);
+      if (stairNote && !stairs.length && !transition.test(text) &&
+          labor.some(row => stairInstall(row) && tradeFor(row) === "lvp" && sharePage(physical, row))) {
+        unresolved.push(note);
+        continue;
+      }
+      if (stairNote && stairs.length && !transition.test(text)) {
+        const mixed = /\b(?:floor(?:ing)? (?:and|including)|throughout|stairs and floor|main floor,|bedrooms?|bathrooms?|laundry)\b/i.test(text);
+        if (!mixed && stairs.length === 1 && agrees(stairs[0])) add(stairs[0]);
+        else unresolved.push(note);
+        continue;
+      }
+      if (layout && !stairNote && !transition.test(text) && floors.length === 1 && stairs.length &&
+          !otherAction.test(text) && (!exact || exact === floors[0])) {
+        if (agrees(floors[0])) add(floors[0]);
+        else unresolved.push(note);
+        continue;
+      }
+    }
+    if (wallWork.test(text) && !explicitTrades.length && physical?.category !== "labor") {
+      const targets = walls.filter(work => (!tradeList.length || tradeList.includes(tradeFor(work))) &&
+        !scopeClashes(normalized(physical?.area), normalized(work.area)) &&
+        (!physical?.sources?.length || !work.sources?.length || sharePage(physical, work)));
+      const wall = targets.includes(exact) ? exact : targets.length === 1 ? targets[0] : null;
+      if (agrees(wall)) add(wall);
+      else unresolved.push(note);
+      continue;
+    }
+    if (transition.test(text) && !explicitTrades.length) {
+      const separate = labor.filter(work => transition.test([work.name, work.description, work.work_name_uk].join(" ")));
+      const target = separate.length ? operationTarget(note, physical, labor, route)
+        : (exact && compatible.includes(exact) ? exact : single);
+      if (agrees(target) && (!physical || physical.category !== "labor" || separate.length || physical === target)) add(target);
+      else unresolved.push(note);
+      continue;
+    }
+
+    // Only an unconditional, project-wide ban can be shared across several floor jobs.
+    if (note.scope === "general" && !physical && !explicitTrades.length && !tradeList.length &&
+        !route?.work_id && compatible.length > 1 &&
+        /^(?:please\s+)?(?:do not|don't|never)\s+(?:apply\s+)?silicone\s*(?:[.!]|$|\s*[-–—]\s*\S+\s+will\s+silicone\b)/i.test(text) &&
+        !/\b(?:except|unless|only|if|over|around|under|where)\b/i.test(text)) {
+      compatible.forEach(add);
+      general.push(note);
+      continue;
+    }
+    // A prohibition still applies to our installer when another company does the sealing.
+    if (siliconeBan.test(text) && !explicitTrades.length &&
+        (!physical || exact === single) && agrees(single)) {
+      add(single);
+      if (note.scope === "general") general.push(note);
+      continue;
+    }
+    // The installer may be unspecified. Keep this visible for review, never assign it by proximity.
+    if (!physical && !explicitTrades.length && !tradeList.length &&
+        /\bsilicone\b/i.test(text) && /\b(?:windows?|upper cabinets?)\b/i.test(text) && !route?.work_id) {
       unresolved.push(note);
+      continue;
+    }
+    // Recover a missing scope only when both the row and the model point to the same job.
+    if (note.scope === "unknown") {
+      const target = operationTarget(note, physical, labor, route);
+      if (exact && route?.work_id === exact.id && (target === undefined || target === exact) &&
+          (!tradeList.length || tradeList.includes(tradeFor(exact)))) add(exact);
+      else unresolved.push(note);
       continue;
     }
     if (note.scope === "work" && !explicitTrades.length) {

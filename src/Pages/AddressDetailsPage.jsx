@@ -451,10 +451,12 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
 
   const aiNotes = addressData.ai_translation || "";
   const currentWorks = String(reviewWorks?.addressId) === String(addressId) ? reviewWorks.rows : [];
+  const workInstructions = currentWorks.map(work => workerTaskInstructions(work.notes || work.line_notes));
+  const workLines = new Set(workInstructions.flatMap(text => text.split("\n")));
   const reviewText = [
-    workerTaskInstructions(aiNotes),
+    workerTaskInstructions(aiNotes).split("\n").filter(line => !workLines.has(line)).join("\n"),
     currentWorks.length && "Роботи для звірки\n" + currentWorks.map((work, index) =>
-      `${index + 1}. ${workDisplayName(work, "Робота")}\n${workerTaskInstructions(work.notes || work.line_notes)}`.trim()).join("\n\n"),
+      `${index + 1}. ${workDisplayName(work, "Робота")}\n${workInstructions[index]}`.trim()).join("\n\n"),
     documentDetails?.unresolved?.length && "Потребує звірки\n" + documentDetails.unresolved.map(note => workerTaskInstructions(note.text)).filter(Boolean).join("\n"),
   ].filter(Boolean).join("\n\n");
   const notesLimit = embedded ? 240 : 360;

@@ -128,6 +128,7 @@ test("OCR authenticates with a publishable key and calls only the mocked model",
   let verify = false;
   let verifying = false;
   let overlapped = false;
+  let withContext = false;
   globalThis.Deno = { env: { get: (name) => verify && name === "OCR_VERIFY_UNCERTAIN" ? "true" : settings[name] } };
   t.after(() => delete globalThis.Deno);
   const calls = [];
@@ -170,6 +171,7 @@ test("OCR authenticates with a publishable key and calls only the mocked model",
     assert.equal(request.temperature, undefined);
     if (request.response_format.json_schema.name === "work_order_links") {
       overlapped = verifying;
+      if (withContext) assert.match(request.messages[0].content, /shuffling appliances/);
       const facts = JSON.parse(request.messages[1].content);
       assert.equal(facts.rows.length, 2);
       assert.equal(facts.rows[0].category, "labor");
@@ -183,6 +185,7 @@ test("OCR authenticates with a publishable key and calls only the mocked model",
     assert.ok(request.response_format.json_schema.schema.properties.rows.items.required.includes("details_uk"));
     const input = request.messages[1].content;
     if (input[0].text.startsWith("Independently reread")) {
+      assert.doesNotMatch(request.messages[0].content, /Analogies only/);
       verifying = true;
       await new Promise(resolve => setImmediate(resolve));
       verifying = false;
@@ -218,10 +221,13 @@ test("OCR authenticates with a publishable key and calls only the mocked model",
   calls.length = 0;
   page.rows.push({ ...page.rows[0], printed_line_id: "2", name: "LVP product", category: "material",
     work_name_uk: "", rate_raw: "", amount_raw: "", raw_text: "LVP product 250.5 SF" });
+  withContext = true;
+  page.rows[0].description = "Price includes shuffling appliances";
   const analyzed = await scanWorkOrder(post({ imagesBase64: [imageBase64], pageTextHints: ["Install LVP 250.5 SF"] }));
   assert.equal(analyzed.status, 200);
   const associated = await analyzed.json();
   assert.equal(associated.metadata.document_analysis, "completed");
+  assert.equal(associated.metadata.context_examples, 1);
   assert.deepEqual(associated.semantic.material_links, [{ source_id: "i1-r2", work_id: "i1-r1" }]);
   assert.equal(associated.validation.printed_labor_total, 250.5);
   assert.equal(associated.validation.calculated_labor_total, 250.5);

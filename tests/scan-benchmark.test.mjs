@@ -136,6 +136,38 @@ const cases = [
   }],
 ];
 
+test("Floor Show counts printed operations, including zero labor, without billing stock", () => {
+  const zero = { printed_line_id: "", rate_raw: "0.00", amount_raw: "0.00" };
+  const stock = { ...zero, category: "accessory", unit_raw: "EA", quantity_raw: "1" };
+  const rows = [
+    row({ ...zero, category: "material", name: "VINYL PLANK LOCKING", quantity_raw: "614.90" }),
+    row({ printed_line_id: "", quantity_raw: "614.90", rate_raw: "1.20", amount_raw: "737.88" }),
+    row({ ...stock, name: "STAIR NOSING" }),
+    row({ ...stock, name: "REDUCER" }),
+  ];
+  const instructions = [
+    { scope: "work", row_index: 1, original: "Lay perpendicular to joists.", ukrainian: "Укласти перпендикулярно до балок." },
+    { scope: "work", row_index: 4, original: "Reducer for the mechanical room", ukrainian: "Перехідний профіль для технічного приміщення." },
+    { scope: "general", row_index: null, original: "Do not silicone. Sealing by others.", ukrainian: "Не наносити силікон. Герметизацію виконують інші." },
+  ];
+  const read = rows => buildResult(single({ rows, instructions, labor_total_raw: "737.88" }));
+  const review = scanImportReview(read(rows));
+  assert.equal(review.sourceRowCount, 4);
+  assert.equal(review.laborRowCount, 1);
+  assert.deepEqual(review.rows.filter(r => !r.excluded).map(scannedRowAmount), [737.88]);
+  for (const instruction of instructions) assert.ok(review.rows[1].notes.includes(instruction.ukrainian));
+  const separate = read([...rows, row({ ...stock, name: "INSTALL REDUCER" })]);
+  issue(separate, "LABOR_LABEL_RECOVERED");
+  const selected = scanImportReview(separate).rows.filter(r => !r.excluded);
+  assert.deepEqual(selected.map(scannedRowAmount), [737.88, 0]);
+  assert.equal(separate.validation.calculated_labor_total, 737.88);
+  assert.doesNotMatch(selected[0].notes, /технічного/);
+  assert.match(selected[1].notes, /технічного/);
+  const unclear = scanImportReview(read([...rows, row({ ...stock, category: "unknown", name: "Install reducer" })]));
+  assert.equal(unclear.rows[4].category, "unknown");
+  assert.equal(unclear.rows[4].excluded, true);
+});
+
 for (const [name, input, expected] of cases) {
   test("OCR benchmark · " + name, () => {
     if (typeof expected === "string") {

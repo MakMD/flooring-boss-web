@@ -1,6 +1,55 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyScanFields, matchScanParty, reconcileScanRows, scanImportReview, scannedProjectSaveMessage, scannedRowAmount, verifyScannedProjectSchema } from "../src/utils/scanImportReview.js";
+import { applyScanFields, scanBuilder, matchScanParty, reconcileScanRows, scanImportReview, scannedProjectSaveMessage, scannedRowAmount, verifyScannedProjectSchema } from "../src/utils/scanImportReview.js";
+
+test("Floor Show uses the installation area once and keeps site instructions on the work", () => {
+  const line = (id, name, category, quantity, unit) => ({
+    id, name, category, quantity, unit, area: "ALL AREAS", sq_ft: unit === "SF" ? quantity : null,
+    sources: [{ image: 1, line: id, raw_text: [name, quantity, unit].join(" ") }],
+  });
+  const data = {
+    reference: "STREETSIDE DEVELOPMENTS CORP", store_name: "THE FLOOR SHOW",
+    work_types: [
+      line("m", "Vinyl Plank Locking", "material", 614.9, "SF"),
+      { ...line("w", "LVP LOCKING LABOR", "labor", 614.9, "SF"), amount: 737.88, rate: 1.20 },
+      line("r", "Nature Prints Reducer", "accessory", 1, "EA"),
+    ],
+    instructions: [
+      { scope: "work", work_type_id: "m", original: "Install perpendicular to joists. See plans.", ukrainian: "Перпендикулярно до балок. Див. плани." },
+      { scope: "work", work_type_id: "r", original: "Reducer for the mechanical room", ukrainian: "Перехідний профіль для технічного приміщення." },
+      { scope: "unknown", original: "Do not Silicone. Silicone is to be done by Streetside", ukrainian: "Не наносити силікон. Це виконує Streetside." },
+    ],
+  };
+  const builders = [{ id: 9, name: "Street Side" }];
+  const { match } = scanBuilder(data, builders);
+  assert.equal(match?.id, 9);
+  const review = scanImportReview(data);
+  const selected = review.rows.filter(row => !row.excluded);
+  assert.deepEqual(selected.map(scannedRowAmount), [737.88]);
+  assert.equal(review.unresolved.length, 0);
+  for (const note of data.instructions) assert.ok(selected[0].notes.includes(note.ukrainian));
+  assert.doesNotMatch(selected[0].notes, /Nature Prints|737\.88|1\.20/);
+  const fields = { planned_sqft: review.prefillArea, builder_id: match.id };
+  assert.deepEqual(applyScanFields({}, fields).next, { planned_sqft: 614.9, builder_id: 9 });
+  const manual = { planned_sqft: "400", builder_id: 8 };
+  assert.deepEqual(applyScanFields(manual, fields).next, manual);
+  const repeat = { ...data, issues: [{ code: "VERIFICATION_DISAGREEMENT" }] };
+  assert.equal(scanImportReview(repeat).prefillArea, 614.9);
+  assert.equal(scanImportReview(repeat).needsReview, true);
+  assert.equal(scanImportReview({ ...repeat, work_types: data.work_types.slice(1) }).prefillArea, null);
+  const uncertain = id => scanImportReview({ ...data, issues: [{ code: "MISSING_NUMERIC_EVIDENCE", path: "work_types." + id + ".quantity" }] });
+  assert.equal(uncertain("r").prefillArea, 614.9);
+  assert.equal(uncertain("w").prefillArea, null);
+  const multiple = scanImportReview({ ...data, work_types: [...data.work_types, line("w2", "LVP Installation", "labor", 300, "SF")] });
+  assert.equal(multiple.prefillArea, null);
+  // The product quantity still uniquely identifies the first installation.
+  assert.match(multiple.rows[1].notes, /до балок/);
+  assert.doesNotMatch(multiple.rows[3].notes, /до балок/);
+  assert.deepEqual(multiple.unresolved.map(note => note.original), data.instructions.slice(1).map(note => note.original));
+  assert.equal(scanBuilder(data, [...builders, { id: 10, name: "Streetside Developments" }]).match, null);
+  assert.equal(scanBuilder({ ...data, builder_name: "Other Homes" }, builders).match, null);
+  assert.equal(scanBuilder({ ...data, store_name: "Other" }, builders).match, null);
+});
 
 test("scanned project save checks the schema without reading project rows", async () => {
   const probe = error => ({ from(table) {

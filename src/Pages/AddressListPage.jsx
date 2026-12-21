@@ -1,4 +1,4 @@
-import { canRemember, rememberNotes, suggestNotes, forgetNotes } from "../utils/scanNoteMemory.js";
+import { noteOwner, canRemember, rememberNotes, suggestNotes, forgetNotes } from "../utils/scanNoteMemory.js";
 import { applyNameRules, nameSuggestion, suggestNames } from "../utils/scanLearning.js";
 import { recordScan, scanReport, savedReport } from "../utils/diagnostics.js";
 import { scanTranslation } from "../utils/scanTranslation.js";
@@ -38,7 +38,7 @@ import { groupProjects, applyProjectDate } from "../utils/projectGroups.js";
 import { Formik, Form, Field, ErrorMessage } from "formik";
 import * as Yup from "yup";
 import { prepareScanFiles, scanFileAccept, scanOriginalExtension, scanPageBase64 } from "../utils/scanFiles.js";
-import { applyScanFields, matchScanParty, reconcileScanRows, scanImportReview, scannedProjectSaveMessage, scannedRowAmount, verifyScannedProjectSchema } from "../utils/scanImportReview.js";
+import { applyScanFields, matchScanParty, scanBuilder, scanTotalDiffers, reconcileScanRows, scanImportReview, scannedProjectSaveMessage, scannedRowAmount, verifyScannedProjectSchema } from "../utils/scanImportReview.js";
 import { formatSquareFeet, maxCustomWorkNameLength, plannedSquareFeet } from "../utils/workDetails.js";
 import { pickupFieldsForCreate } from "../utils/servicePickup.js";
 
@@ -93,10 +93,6 @@ const AddProjectSchema = Yup.object().shape({
       }),
     }),
   })),
-  scan_confirmed: Yup.boolean().when(["scan_review", "pending_work_types"], {
-    is: (review, rows) => Boolean(review && (review.needsReview || rows?.every((row) => row.excluded))),
-    then: (schema) => schema.oneOf([true], "Підтвердьте перевірку результатів сканування."),
-  }),
   store_id: Yup.number().nullable(),
   builder_id: Yup.number().nullable(),
 });
@@ -108,6 +104,7 @@ const scanFieldLabels = {
   date: "Дата",
   total_amount: "Сума",
   ai_translation: "Інструкції",
+  planned_sqft: "Планова площа (ft²)",
   builder_id: "Білдер",
   store_id: "Магазин",
 };
@@ -139,13 +136,15 @@ function applyScanResult(current, result, replaceRows = false) {
     scan_import_id: importId,
     pending_work_types: rows,
     scan_review: {
-      needsReview: review.needsReview || clearedFields,
       issues,
       appliedFields,
       suggestions,
       sourcePages,
       orderNumber,
       sourceAddress,
+      evidenceStatus: review.evidenceStatus,
+      sourceRowCount: review.sourceRowCount,
+      laborRowCount: review.laborRowCount,
       plannedArea: review.plannedArea,
       plannedAreaSource: review.plannedAreaSource,
       documentDetails: review.documentDetails,
@@ -153,7 +152,6 @@ function applyScanResult(current, result, replaceRows = false) {
       printedLaborTotal,
       recognizedLaborTotal,
     },
-    scan_confirmed: false,
   };
 }
 
@@ -212,9 +210,6 @@ const AddressListPage = () => {
   const [scanSource, setScanSource] = useState(null);
   const scanSourceDialog = useRef(null);
   const [selectedFilesToScan, setSelectedFilesToScan] = useState([]);
-  const [approvedFiles, setApprovedFiles] = useState(null);
-  useEffect(() => setApprovedFiles(null), [selectedFilesToScan]);
-  const scanApproved = approvedFiles === selectedFilesToScan && selectedFilesToScan.length > 0;
   const scanInFlight = useRef(false);
   const uploadedScanFiles = useRef(new WeakMap());
   const attemptedScanImport = useRef(null);
@@ -453,7 +448,7 @@ const AddressListPage = () => {
 
     if (values.scan_import_id) {
       try {
-        const remembered = await rememberNotes(user.id, selectedWorks);
+        const remembered = await rememberNotes(noteOwner(user, supabase), selectedWorks);
         if (remembered > 0) toast.success("Збережено підказки в цьому браузері: " + remembered);
         if (remembered < 0) toast.error("Проєкт збережено, але браузер не зберіг підказки.");
         const learning = await suggestNames(supabase, values.scan_import_id, selectedWorks);
@@ -573,7 +568,7 @@ const AddressListPage = () => {
   };
 
   const handleRunScan = async (setValues) => {
-    if (!scanApproved || isScanning || scanInFlight.current || extraUpload.current || savingProject.current) return;
+    if (!selectedFilesToScan.length || isScanning || scanInFlight.current || extraUpload.current || savingProject.current) return;
     if (navigator.onLine === false) {
       setScanProblem({ message: "Немає мережі. Документи ще не надіслані." });
       return;
@@ -642,8 +637,18 @@ const AddressListPage = () => {
       const review = scanImportReview(data, translation.needsReview, workTypeTemplates);
       // Resolve notes on product lines before discarding the catalog rows.
       review.rows = review.rows.filter(row => !["material", "accessory"].includes(row.category));
-      review.rows = await applyNameRules(supabase, review.rows, data.evidence);
-      review.rows = await suggestNotes(user.id, review.rows);
+      const [named, annotated] = await Promise.all([
+        applyNameRules(supabase, review.rows, data.evidence, user),
+        suggestNotes(noteOwner(user, supabase), review.rows),
+      ]);
+      // Approved titles change the local note key. Recheck only the renamed rows.
+      const renamed = named.filter((row, i) => row.name !== annotated[i].name);
+      const revised = renamed.length ? await suggestNotes(noteOwner(user, supabase), renamed) : [];
+      let nextRenamed = 0;
+      review.rows = named.map((row, i) => {
+        if (row.name !== annotated[i].name) return revised[nextRenamed++];
+        return annotated[i].suggestedNotes ? { ...row, suggestedNotes: annotated[i].suggestedNotes } : row;
+      });
       const structured = Array.isArray(data.instructions) && data.instructions.length > 0;
       const generalInstructions = structured ? review.generalInstructions : translation.text;
       if (!structured) review.unresolved.push(...translation.unassigned.map(text => ({ text })));
@@ -651,15 +656,15 @@ const AddressListPage = () => {
       if (otherTrades.length || unresolved.length || jobNumber || reference || generalInstructions) {
         review.documentDetails = { materials: [], otherTrades, unresolved, jobNumber, reference, scopedGeneral: structured };
       }
-      const matchedBuilder = matchScanParty(data.builder_name, builders);
+      const { name: builderName, match: matchedBuilder } = scanBuilder(data, builders);
       const matchedStore = matchScanParty(data.store_name, stores, "store");
-      if (data.builder_name && !matchedBuilder) {
-        review.issues.push("Білдер в ордері · " + data.builder_name + ". Виберіть у формі вручну.");
+      if (builderName && !matchedBuilder) {
+        review.issues.push("Білдер в ордері · " + builderName + ". Виберіть у формі вручну.");
       }
       if (data.store_name && !matchedStore) {
         review.issues.push("Магазин в ордері · " + data.store_name + ". Виберіть у формі вручну.");
       }
-      review.needsReview ||= Boolean((data.builder_name && !matchedBuilder) || (data.store_name && !matchedStore));
+      review.needsReview ||= Boolean((builderName && !matchedBuilder) || (data.store_name && !matchedStore));
 
       const result = {
         review,
@@ -672,7 +677,7 @@ const AddressListPage = () => {
           ai_translation: generalInstructions,
           builder_id: matchedBuilder?.id,
           store_id: matchedStore?.id,
-          planned_sqft: review.confirmedArea ?? null,
+          planned_sqft: review.prefillArea ?? null,
         },
         originals,
         sourcePages: pages,
@@ -685,7 +690,7 @@ const AddressListPage = () => {
       };
       setValues((current) => applyScanResult(current, result));
       recordScan(scanId, () => scanReport(data, review, translation.needsReview,
-        data.builder_name && !matchedBuilder, data.store_name && !matchedStore));
+        builderName && !matchedBuilder, data.store_name && !matchedStore));
 
       toast.success("Документи проаналізовано.", { id: toastId });
     } catch (error) {
@@ -1026,7 +1031,6 @@ const AddressListPage = () => {
                 pending_work_types: [],
                 planned_sqft: "",
                 scan_review: null,
-                scan_confirmed: false,
               }}
               validationSchema={AddProjectSchema}
               onSubmit={handleAddAddress}
@@ -1037,14 +1041,10 @@ const AddressListPage = () => {
                     <h3 id="scan-picker-title">Сканування документів</h3>
                     <p>До 10 сторінок · JPG, PNG, WebP до 8 МіБ або PDF до 24 МіБ. Після підготовки разом до 24 МіБ.</p>
                     {selectedFilesToScan.length > 0 && (
-                      <label className={styles.scanConsent}>
-                        <input type="checkbox" checked={scanApproved} disabled={isScanning || isSubmitting}
-                          onChange={event => setApprovedFiles(event.target.checked ? selectedFilesToScan : null)} />
-                        <span>Дозволяю передати зображення сторінок і текст вибраних документів до OpenAI для розпізнавання та перекладу.
-                          {" "}Для ручного введення приберіть файли. Щоб скасувати дозвіл до запуску, зніміть позначку.{" "}
-                          <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener noreferrer">Обробка даних</a>
-                        </span>
-                      </label>
+                      <p id="scan-data-notice" className={styles.projectFormHelp}>
+                        Коли ви запускаєте сканування, зображення й текст документів передаються до OpenAI для розпізнавання та перекладу.{" "}
+                        <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener noreferrer">Обробка даних</a>
+                      </p>
                     )}
 
                     <input
@@ -1072,7 +1072,8 @@ const AddressListPage = () => {
                       {selectedFilesToScan.length > 0 && (
                         <button
                           type="button"
-                          disabled={!scanApproved || isScanning || isSubmitting || uploadingExtra}
+                          aria-describedby="scan-data-notice"
+                          disabled={isScanning || isSubmitting || uploadingExtra}
                           onClick={() => handleRunScan(setValues)}
                           className={commonStyles.buttonPrimary}
                         >
@@ -1333,7 +1334,11 @@ const AddressListPage = () => {
                     <section className={styles.scanReview} aria-labelledby="scan-review-title">
                       <ScanReviewHeading key={values.scan_import_id} />
                       <div className={styles.scanReviewSummary}>
-                        <p>До збереження · {values.pending_work_types.filter((row) => !row.excluded).length} із {values.pending_work_types.length} рядків</p>
+                        <p>Розпізнано рядків — {values.scan_review.sourceRowCount}. Робіт — {values.scan_review.laborRowCount}.<br />
+                          До збереження · {values.pending_work_types.filter(row => !row.excluded).length}
+                          {values.scan_review.evidenceStatus === "consistent" && !values.scan_review.issues.length &&
+                            <small className={styles.scanRowEvidence}>У скані сума робіт збіглася з підсумком ордера</small>}
+                        </p>
                         <a href="#new-project-project_type" onClick={(event) => {
                           event.preventDefault();
                           const field = document.getElementById("new-project-project_type");
@@ -1391,7 +1396,6 @@ const AddressListPage = () => {
                                     return {
                                       ...current,
                                       [field]: applied,
-                                      scan_confirmed: false,
                                       scan_review: {
                                         ...current.scan_review,
                                         suggestions,
@@ -1414,6 +1418,11 @@ const AddressListPage = () => {
                       {values.scan_review.printedLaborTotal != null && (
                         <p>Підсумок робіт в ордері · {formatScanCurrency.format(values.scan_review.printedLaborTotal)}</p>
                       )}
+                      {scanTotalDiffers(values.total_amount, values.scan_review.printedLaborTotal) && (
+                        <p role="status" className={styles.scanFileNotice}>
+                          Сума проєкту відрізняється від підсумку в ордері. Перевірте введене значення.
+                        </p>
+                      )}
                       {values.scan_review.recognizedLaborTotal != null && (
                         <p>Сума розпізнаних трудових рядків · {formatScanCurrency.format(values.scan_review.recognizedLaborTotal)}</p>
                       )}
@@ -1425,7 +1434,7 @@ const AddressListPage = () => {
                         <button type="button" onClick={() => {
                           if (!window.confirm("Очистити свої підказки в цьому браузері?")) return;
                           try {
-                            forgetNotes(user.id);
+                            forgetNotes(noteOwner(user, supabase));
                             setValues(current => ({ ...current, pending_work_types: current.pending_work_types.map(item =>
                               ({...item, suggestedNotes: undefined, teachNotes: false})) }));
                             toast.success("Підказки очищено.");
@@ -1440,7 +1449,6 @@ const AddressListPage = () => {
                             const sourceFile = values.scan_review.sourcePages[source?.image - 1];
                             const updateRow = (field, value) => setValues((current) => ({
                               ...current,
-                              scan_confirmed: false,
                               pending_work_types: current.pending_work_types.map((item, i) =>
                                 i === index ? { ...item, [field]: value, ...(["notes","excluded","name"].includes(field) ? { teachNotes: false } : {}), ...(["name", "excluded"].includes(field) ? { teachName: false } : {}) } : item),
                             }));
@@ -1454,6 +1462,9 @@ const AddressListPage = () => {
                                     onChange={(event) => updateRow("excluded", !event.target.checked)}
                                   />
                                   <span>
+                                    {row.reviewReasons?.length > 0 && (
+                                      <small className={styles.scanRowEvidence}>Звірити · {row.reviewReasons.join(", ")}</small>
+                                    )}
                                     {row.categoryLabel}{row.quantityLabel && " · " + row.quantityLabel}
                                     {(row.rate != null || row.sources?.length > 0) && (
                                       <small className={styles.scanRowEvidence}>
@@ -1570,15 +1581,6 @@ const AddressListPage = () => {
                       )}
                       {values.pending_work_types.length > 0 && values.pending_work_types.every((row) => row.excluded) && (
                         <p>Ви виключили всі рядки. Проєкт буде збережено без робіт.</p>
-                      )}
-                      {(values.scan_review.needsReview || values.pending_work_types.every((row) => row.excluded)) && (
-                        <>
-                          <label className={styles.pickupOption}>
-                            <Field type="checkbox" name="scan_confirmed" aria-describedby="scan-confirmation-error" />
-                            <span>Я звірив поля й розпізнані рядки з ордером.</span>
-                          </label>
-                          <ErrorMessage name="scan_confirmed" id="scan-confirmation-error" component="div" className={styles.errorMessage} />
-                        </>
                       )}
                     </section>
                   )}

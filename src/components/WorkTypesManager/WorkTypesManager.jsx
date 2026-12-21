@@ -1,6 +1,6 @@
 import { sameStoredWork } from "../../utils/billingReview.js";
 import { useAuth } from "../../contexts/AuthContext";
-import { canRemember, rememberNotes } from "../../utils/scanNoteMemory.js";
+import { canRemember, rememberNotes, noteOwner } from "../../utils/scanNoteMemory.js";
 import { workerTaskInstructions } from "../../utils/workerInstructions.js";
 import CrewEditor from "./CrewEditor";
 import CreateServiceDialog from "./CreateServiceDialog";
@@ -383,7 +383,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
         const before = originalWorkType.notes ?? originalWorkType.line_notes ?? "";
         if (teach[id] && teach[id].before === before && teach[id].after === noteToSave &&
             teach[id].name === workDisplayName(workTypeToUpdate)) {
-          const count = await rememberNotes(user?.id, [{
+          const count = await rememberNotes(noteOwner(user, supabase), [{
             category: "labor", scanName: teach[id].name, scanNotes: workerTaskInstructions(before),
             notes: noteToSave, teachNotes: true,
           }]);

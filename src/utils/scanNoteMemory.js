@@ -1,10 +1,18 @@
 import { stripWorkPrices, workTranslation } from "./workerInstructions.js";
 
+// The installation is one Supabase project per business. Scope any explicit
+// organization further, and never fall back to legacy, unscoped entries.
+export function noteOwner(user, client) {
+  if (!user?.id || !client?.supabaseUrl) return null;
+  const { tenant_id, company_id, organization_id } = user.app_metadata ?? {};
+  return JSON.stringify([client.supabaseUrl, tenant_id, company_id, organization_id, user.id]);
+}
+
 // Personal suggestions only. Never replay an amount, date, assignment or contact.
 function eligible(text) {
   return typeof text === "string" && text.length >= 3 && text.length <= 350 &&
     /[а-яіїєґ]/iu.test(text) && stripWorkPrices(text) === text &&
-    !/[@$€£₴<>]|\d{5}|https?:|телефон|код доступу|домофон|(?:\d[ .()+-]*){7}/iu.test(text);
+    !/[@$€£₴<>]|\d{5}|https?:|телефон|код доступу|домофон|lockbox|access code|garage code|пароль|код дверей|код замка|(?:^|\s)\d{4}(?:\s|$)|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|(?:\d[ .()+-]*){7}/iu.test(text);
 }
 
 // Only a single unambiguous square-foot value may vary across otherwise identical notes.
@@ -29,11 +37,13 @@ function signature(text) {
 export function canRemember(row) {
   return Boolean(row.scanName?.trim()) && row.category === "labor" && !row.excluded && row.notes !== row.scanNotes &&
     Boolean(row.scanNotes?.trim()) && eligible(row.notes) &&
+    !/(?:код|пароль|pin|keypad|lockbox|домофон)\s*[:#-]?\s*\d+/iu.test(row.notes) &&
     exceptions(row.notes) === exceptions(row.scanNotes) && !row.notes.includes("{area}") && measure(row.notes) === measure(row.scanNotes) && signature(row.notes) === signature(row.scanNotes);
 }
 
 async function keyFor(row) {
-  const text = JSON.stringify([row.scanName.trim().toLowerCase(), template(workTranslation(row.scanNotes))]);
+  const normalized = value => value.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+  const text = JSON.stringify([normalized(row.scanName), normalized(template(workTranslation(row.scanNotes)))]);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(hash), x => x.toString(16).padStart(2,"0")).join("");
 }
@@ -55,9 +65,13 @@ export async function rememberNotes(user, rows) {
       key: await keyFor(row), text: template(row.notes), expires: Date.now() + 90 * 86400000,
     })));
     const items = new Map(read(user).map(entry => [entry.key,entry]));
+    const distinct = new Map();
+    for (const { key, text } of entries) {
+      distinct.set(key, distinct.has(key) && distinct.get(key) !== text ? null : text);
+    }
     for (const entry of entries) {
       items.delete(entry.key);
-      if (!entries.some(other => other.key === entry.key && other.text !== entry.text)) items.set(entry.key,entry);
+      if (distinct.get(entry.key)) items.set(entry.key,entry);
     }
     localStorage.setItem(storageKey(user), JSON.stringify([...items.values()].slice(-100)));
     return entries.filter(e => items.has(e.key)).length;
@@ -69,10 +83,11 @@ export async function suggestNotes(user, rows) {
     if (!user) return rows;
     const items = read(user);
     if (!items.length) return rows;
+    const lookup = new Map(items.map(item => [item.key, item.text]));
     return await Promise.all(rows.map(async row => {
       if (row.excluded || row.category !== "labor" || !row.scanNotes || !row.scanName) return row;
       const key = await keyFor(row);
-      const notes = items.find(item => item.key === key)?.text?.replace("{area}", measure(row.scanNotes) ?? "{area}");
+      const notes = lookup.get(key)?.replace("{area}", measure(row.scanNotes) ?? "{area}");
       return canRemember({...row, notes}) ? {...row, suggestedNotes: notes} : row;
     }));
   } catch { return rows; }
