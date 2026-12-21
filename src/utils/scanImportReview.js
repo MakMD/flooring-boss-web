@@ -10,13 +10,40 @@ const phrase = text => text.toLowerCase().replace(/[.!;]+$/u, "").replace(/\s+/g
   .replace(/монтажник (?:має |повинен )?(?:постачає та встановлює|надати та встановити|поставити та встановити)/gu, "монтажник постачає та встановлює")
   .replace(/вирівнювання та шліфування підлоги \(вирівнювальну суміш надає монтажник\)/gu,
     "вирівнювання та шліфування підлоги; вирівнювальну суміш надає монтажник");
+// Compare only the generated zone label. Keep source notes, qualifiers and negations intact.
+const zoneKey = text => phrase(text)
+  .replace(/сходовий майданчик/gu, "майданчик")
+  .replace(/пральної та сушильної машин/gu, "пральна машина та сушарка")
+  .replace(/(?<!\p{L})пральні(?!\p{L})/gu, "пральня")
+  .replace(/(?<!\p{L})спальні(?!\p{L})/gu, "спальня")
+  .replace(/(?<!\p{L})коридорі(?!\p{L})/gu, "коридор")
+  .replace(/ та /gu, ", ");
+function hasZone(body, label) {
+  const key = zoneKey(label);
+  return body.split(/[\n.!?]+/u).some(line => {
+    const value = zoneKey(line.trim());
+    return value === key || value.startsWith(key + " — ") ||
+      (/^(?:укласти|монтаж|поставити та змонтувати|зона)[^:]*:/u.test(value) &&
+        (value.endsWith(": " + key) || value.endsWith(": у " + key))) ||
+      value === "переміщення " + key;
+  });
+}
 const sentences = text => text.split(/(?<=[.!?])\s+|\n+/u).filter(Boolean);
 function taskNotes(parts, summary, area) {
   const notes = [...new Set(parts.map(workerTaskInstructions).filter(Boolean))];
   const known = new Set(notes.flatMap(sentences).map(phrase));
-  const intro = sentences(workerTaskInstructions(summary)).filter(sentence => {
+  // Suppress a generic heading only when the linked note retains the exact profile and supplier.
+  const suppliedTransition = notes.some(text =>
+    /^монтажник (?:має |повинен )?(?:поставити|надати) та встановити перехідний профіль для наданого матеріалу[.]?$/iu.test(text));
+  const intro = sentences(workerTaskInstructions(summary)).map(sentence => {
+    if (suppliedTransition && phrase(sentence) === "постачання та монтаж гумового або вінілового перехідного профілю") {
+      return "Перехідний профіль — гумовий або вініловий.";
+    }
+    return sentence;
+  }).filter(sentence => {
     const key = phrase(sentence);
     if (known.has(key)) return false;
+    if (suppliedTransition && key === "постачання та монтаж перехідного профілю") return false;
     known.add(key);
     return true;
   });
@@ -30,8 +57,7 @@ function taskNotes(parts, summary, area) {
   };
   const place = zone.replace(/^Зона:\s*/u, "");
   const label = Object.hasOwn(places, phrase(place)) ? places[phrase(place)] : place;
-  const showZone = label && !phrase(body).split(/[\n.!?]+/u).some(line =>
-    line.trim() === phrase(label) || line.trim().startsWith(phrase(label) + " — "));
+  const showZone = label && !hasZone(body, label);
   return [...new Set([intro.join(" "), showZone && "Зона: " + label, ...notes].filter(Boolean))].join("\n");
 }
 
@@ -116,14 +142,21 @@ export function scanImportReview(data, translationNeedsReview = false, templates
     };
   });
 
+  // Group a repeated flooring warning on the same page for display only.
+  const conflicts = new Set(Array.isArray(data.issues) ? data.issues
+    .filter(i => i?.code === "FLOORING_TYPE_CONFLICT" && i.severity === "review").map(i => i.path) : []);
+  const duplicatePlanWarning = i => i.code === "OCR_UNCERTAINTY" && i.path && conflicts.has(i.path) &&
+    /^(?:у плані проєкту|у project plan|project plan) (?:зазначено |вказано )?(?:laminate|ламінат),? (?:а )?в рядку монтажу [—–-] (?:lvt\/lvp|lvp|вініл)(?:[;,] тип покриття потребує уточнення)?[.]?$/iu.test((i.message ?? "").trim());
   const reviewMessages = Array.isArray(data.issues)
-    ? data.issues.filter((issue) => issue?.severity === "review").map((issue) => issue.message)
+    ? data.issues.filter((issue) => issue?.severity === "review" && !duplicatePlanWarning(issue)).map((issue) => issue.message)
     : data.warnings;
   const issues = Array.isArray(reviewMessages)
     ? reviewMessages.filter((message) => typeof message === "string" && message.trim())
     : [];
   if (translationNeedsReview) issues.push("Звірте переклад і те, до якої роботи належать інструкції.");
-  if (scope.unresolved.length) issues.push("Є нотатки без однозначної роботи. Звірте їх з оригіналом.");
+  for (const text of new Set(scope.unresolved.map(note => workerTaskInstructions(note.text)))) {
+    issues.push(text ? "Нотатка без однозначної роботи · " + text : "Є нотатки без однозначної роботи. Звірте їх з оригіналом.");
+  }
   if (rows.some((row) => row.needsNameReview && !row.name)) {
     issues.push("Для частини рядків не визначено назву роботи. Впишіть дію або виключіть рядок.");
   }

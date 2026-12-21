@@ -186,6 +186,7 @@ test("OCR authenticates with a publishable key and calls only the mocked model",
     const input = request.messages[1].content;
     if (input[0].text.startsWith("Independently reread")) {
       assert.doesNotMatch(request.messages[0].content, /Analogies only/);
+      assert.match(request.messages[0].content, /leave details_uk and work_name_uk empty/);
       verifying = true;
       await new Promise(resolve => setImmediate(resolve));
       verifying = false;

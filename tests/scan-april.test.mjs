@@ -58,3 +58,41 @@ test("directory aliases require the right role, city and unique match", () => {
   assert.equal(scanBuilder({...data,address:"QA Calgary AB"},local).match,null);
   assert.equal(scanBuilder(data,[...local,{id:3,name:"Street Side"}]).match,null);
 });
+
+test("zone summaries do not repeat the location or erase a restriction", () => {
+  const notes = (area, details_uk) => scanImportReview({work_types:[
+    {...row("qa",area,100), details_uk}
+  ]}).rows[0].notes;
+  const basement = "Лише підлога підвалу та сходовий майданчик.";
+  assert.equal(notes("Basement floor + landing only", basement), basement);
+  assert.match(notes("Basement floor + landing only", "Підвал."), /Лише підлога/);
+  const rooms = "Укласти покриття: у пральні, спальні та коридорі.";
+  assert.equal(notes("LAUNDRY, BEDROOM, HALLWAY", rooms), rooms);
+});
+
+test("unassigned sealing note is readable for review, not guessed for the installer", () => {
+  const ukrainian = "Нанести силікон під верхніми шафами.";
+  const review = scanImportReview({work_types:[row("qa","",100)], instructions:[
+    {scope:"general",original:"Silicone under upper cabinets.",ukrainian}
+  ]});
+  assert.ok(review.issues.some(message => message.includes(ukrainian)));
+  assert.ok(!review.rows[0].notes.includes(ukrainian));
+});
+
+test("plan conflict is shown once without hiding other pages or extra evidence", () => {
+  const message = "У плані проєкту зазначено LAMINATE, а в рядку монтажу — LVT/LVP; тип покриття потребує уточнення.";
+  const issue = {severity:"review",path:"images.1",code:"OCR_UNCERTAINTY",message};
+  const warnings = patch => scanImportReview({work_types:[row("qa","",100)],issues:[
+    {...issue,code:"FLOORING_TYPE_CONFLICT",message:"Тип покриття різний."},{...issue,...patch}
+  ]}).issues;
+  assert.ok(!warnings({}).includes(message));
+  assert.ok(warnings({path:"images.2"}).includes(message));
+  assert.ok(warnings({message:message+" Дата нечитабельна."}).some(m => m.includes("Дата")));
+});
+
+test("profile type and installer duty survive compacting the transition summary", () => {
+  const duty = "Монтажник має надати та встановити перехідний профіль для наданого матеріалу.";
+  const review = scanImportReview({work_types:[{...row("qa","",1),name:"Install transition",
+    details_uk:"Постачання та монтаж гумового або вінілового перехідного профілю.",line_notes:duty}]});
+  assert.equal(review.rows[0].notes, "Перехідний профіль — гумовий або вініловий.\n"+duty);
+});

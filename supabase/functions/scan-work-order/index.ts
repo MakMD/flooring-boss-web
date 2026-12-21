@@ -781,7 +781,11 @@ Do not extract names, phones, emails or other personal contact details.
 details_uk is a brief, natural Ukrainian description of the practical scope of THIS row for the installer.
 For labor put the action and unique row facts (measurements, delivery, exclusions) in details_uk.
 Do not restate linked instructions or room lists there. Keep every operational detail in its own
-instruction, once, including restrictions and who supplies or performs the work. Preserve raw evidence.
+instruction, once, including restrictions and who supplies or performs the work.
+When a note covers the full action, leave details_uk empty unless it adds a unique fact.
+Keep fitting type (rubber/vinyl etc.) in the same instruction as its supply requirement.
+Separate silicone rules by location and responsible trade. Never infer a trade for windows
+or cabinets from proximity. Keep such notes for review if no installer is specified. Preserve raw evidence.
 If the project plan conflicts with the labor flooring type, report it in uncertainties; never silently substitute.
 Keep product names, SKUs and catalog quantities in product fields and original evidence only.
 For material/accessory lines preserve actual installation directions as linked instructions, even when
@@ -1944,7 +1948,9 @@ async function extract(
       },
     },
     messages: [
-      { role: "system", content: SYSTEM_PROMPT + (verification ? "" : exampleContext(relevantExamples(image.textHint))) },
+      { role: "system", content: SYSTEM_PROMPT + (verification
+        ? "\nFor this independent verification only, leave details_uk and work_name_uk empty on every row. Still extract every row, all evidence, all original notes and their Ukrainian translations."
+        : exampleContext(relevantExamples(image.textHint))) },
       {
         role: "user",
         content: [
