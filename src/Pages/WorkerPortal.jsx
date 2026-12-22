@@ -1,9 +1,10 @@
+import { privateSchedule } from "../utils/privateSchedule.js";
 import { FiCalendar, FiClipboard, FiUser, FiBell } from "react-icons/fi";
 import WorkerReportHistory from "../components/WorkerReportHistory";
 import { mergeWorkerSchedule, workerAddressDetails, workerServiceTimeOnDay, workerTaskOnDay } from "../utils/workAssignments.js";
 import { calendarDate as dateFromKey, calendarDays } from "../utils/calendarView.js";
 import { readCalendarPages } from "../utils/calendarPagination.js";
-import { readWithCustomWorkName, workDisplayName } from "../utils/workDetails.js";
+import { workDisplayName } from "../utils/workDetails.js";
 // src/Pages/WorkerPortal.jsx
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "../supabaseClient";
@@ -44,7 +45,7 @@ const dailyReportsEnabled = import.meta.env.VITE_ENABLE_WORKER_DAILY_REPORTS ===
 const dailyReportPreview = import.meta.env.DEV && !dailyReportsEnabled;
 const crewEnabled = import.meta.env.VITE_ENABLE_CREW_ASSIGNMENTS === "true";
 const calendarTeamsEnabled = crewEnabled && import.meta.env.VITE_ENABLE_WORKER_CALENDAR_TEAMS !== "false";
-const builderFields = "builders(id, name, instructions, instruction_image_url)";
+
 const emptyTeams = new Map();
 const emptyProfile = { first_name: "", last_name: "", status: null };
 const workerToday = () => parseISO(assignmentWindow().today);
@@ -65,6 +66,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   const [targetPersonId, setTargetPersonId] = useState(null);
   const [targetAuthId, setTargetAuthId] = useState(null);
   const [targetName, setTargetName] = useState("");
+  const [identityFailed, setIdentityFailed] = useState(false);
   const [isTargetResolved, setIsTargetResolved] = useState(false);
 
   const [activeTab, setActiveTab] = useState("work");
@@ -209,6 +211,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     const resolveTarget = async () => {
       if (!role) return;
       taskRequest.current += 1;
+      setIdentityFailed(false);
       setIsTargetResolved(false);
       setTargetPersonId(null);
       setTargetAuthId(null);
@@ -242,22 +245,15 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
         }
       } else if (role === "worker") {
         if (!user?.id) return;
-        const { data, error } = await supabase
-          .from("people")
-          .select("id, name, user_id")
-          .eq("user_id", user.id);
-
+        const { data, error } = await supabase.rpc("resolve_worker_identity").single();
         if (cancelled) return;
-        if (!error && data && data.length > 0) {
-          const validPerson =
-            data.find((p) => p.name && !p.name.includes("Працівник")) ||
-            data[0];
-          setTargetPersonId(validPerson.id);
-          setTargetAuthId(user.id);
-          setTargetName(validPerson.name);
-        } else {
-          setTargetAuthId(user.id);
+        if (error || !data?.person_id) {
+          setIdentityFailed(true);
+          return;
         }
+        setTargetPersonId(data.person_id);
+        setTargetAuthId(user.id);
+        setTargetName(data.person_name);
       }
       setIsTargetResolved(true);
     };
@@ -272,25 +268,14 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
   const fetchProfile = useCallback(async () => {
     if (!targetAuthId) return;
 
-    let { data: profileData } = await supabase
+    const { data: profileData } = await supabase
       .from("profiles")
       .select("*")
       .eq("id", targetAuthId)
       .maybeSingle();
 
-    if (!profileData && role === "worker") {
-      const newProfile = {
-        id: targetAuthId,
-        first_name: "Працівник",
-        last_name: "",
-        role: "worker",
-      };
-      await supabase.from("profiles").insert([newProfile]);
-      profileData = newProfile;
-    }
-
     if (profileData) setProfile(profileData);
-  }, [targetAuthId, role]);
+  }, [targetAuthId]);
 
   const fetchMyTasks = useCallback(async ({ background = false } = {}) => {
     const request = ++taskRequest.current;
@@ -301,28 +286,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     }
     if (!background) setLoading(true);
     try {
-      const taskFields = custom => `id, person_id, notes, admin_note, date, status, ${custom}work_type_templates(name), ` +
-        `addresses!inner(id, address, date, is_deleted, service_time, planned_sqft, ${builderFields})`;
-      const reportFields = ", daily_reports(id, report_date, notes, photos_before, photos_after)";
-      const tasks = await readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom => {
-        const fields = taskFields(custom);
-        const query = supabase.from("work_types")
-          .select(targetAuthId ? fields + reportFields : fields)
-          .eq("person_id", targetPersonId).eq("addresses.is_deleted", false)
-          .order("id").range(from, to);
-        return targetAuthId ? query.eq("daily_reports.worker_id", targetAuthId) : query;
-      }));
-      let assignments = [];
-      if (crewEnabled) {
-        try {
-          assignments = await readCalendarPages((from, to) => readWithCustomWorkName(supabase, custom => supabase.from("work_assignments")
-            .select(`id, start_date, end_date, work_types!inner(id, status, notes, admin_note, ${custom}work_type_templates(name), addresses!inner(id, address, date, is_deleted, status, service_time, planned_sqft, ${builderFields}))`)
-            .eq("person_id", targetPersonId).eq("status", "active")
-            .eq("work_types.addresses.is_deleted", false).order("id").range(from, to)));
-        } catch {
-          if (request === taskRequest.current) toast.error("Додаткові періоди роботи недоступні.");
-        }
-      }
+      const { tasks, assignments } = await privateSchedule(supabase, targetPersonId, crewEnabled);
 
       const formattedTasks = (tasks ?? [])
         .map((task) => {
@@ -367,7 +331,7 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     } finally {
       if (request === taskRequest.current) setLoading(false);
     }
-  }, [targetPersonId, targetAuthId]);
+  }, [targetPersonId]);
 
 
   const fetchNotifications = useCallback(async (includeHistory, signal) => {
@@ -682,6 +646,13 @@ const WorkerPortalView = ({ auth: { user, role, loading: authLoading }, adminVie
     );
   if (role === "admin" && !isAdminView)
     return <Navigate to="/addresses" replace />;
+  if (identityFailed)
+    return (
+      <div className={styles.loadingScreen} role="alert">
+        Не вдалося підтвердити профіль. Якщо помилка повторюється, зверніться до адміністратора.
+        <button type="button" onClick={() => window.location.reload()}>Спробувати ще раз</button>
+      </div>
+    );
   if (!isTargetResolved)
     return (
       <div className={styles.loadingScreen}>Завантаження даних кабінету...</div>
