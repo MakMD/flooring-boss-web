@@ -1,0 +1,28 @@
+.sheet { display: none; }
+
+@media print {
+  :global(body):has(> .sheet) { margin: 0; background: white; }
+  :global(body):has(> .sheet) > :not(.sheet) { display: none !important; }
+  .sheet {
+    display: block;
+    font: 10pt/1.35 Arial, sans-serif;
+    color: black;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  .sheet p { margin: 0 0 2mm; }
+  .sheet h1 { font-size: 15pt; margin: 0 0 5mm; }
+  .sheet table { width: 100%; border-collapse: collapse; }
+  .sheet th, .sheet td {
+    text-align: left;
+    padding: 2mm;
+    vertical-align: top;
+    border-bottom: 1px solid #bbb;
+  }
+  .sheet th { border-color: black; }
+  .sheet tr, .totals { break-inside: avoid; }
+  .sheet :is(th, td):last-child { text-align: right; white-space: nowrap; }
+  .totals { margin: 5mm 0 0 auto; width: 78mm; }
+  .totals > div { display: flex; justify-content: space-between; padding: 1mm 2mm; }
+  .totals > div:first-child, .totals > div:last-child { font-weight: bold; }
+}

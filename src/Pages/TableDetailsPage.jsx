@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { supabase } from "../supabaseClient";
+import { useInvoicePrint } from "../components/InvoicePrint";
 import StaticCompanyInfo from "../components/StaticCompanyInfo/StaticCompanyInfo";
 import styles from "./TableDetailsPage.module.css";
 import commonStyles from "../styles/common.module.css"; // ІМПОРТ
@@ -12,6 +13,7 @@ import { FaArrowLeft, FaEdit, FaSave, FaPlus, FaTrash } from "react-icons/fa";
 const TableDetailsPage = () => {
   const { companyId, tableId } = useParams();
   const navigate = useNavigate();
+  const { printInvoice, printSheet } = useInvoicePrint();
 
   const [company, setCompany] = useState(null);
   const [tableInfo, setTableInfo] = useState(null);
@@ -164,6 +166,19 @@ const TableDetailsPage = () => {
     );
   }, [invoices]);
 
+  const handlePrint = () => {
+    const money = value => `${Number(value ?? 0).toFixed(2)}`;
+    printInvoice({
+      header: <StaticCompanyInfo />,
+      title: `${company.name} - ${tableInfo.name}`,
+      columns: ["Date", "Address", "Total", "GST (5%)", "Total+GST"],
+      rows: invoices.map(inv => [
+        inv.date, inv.address, money(inv.total), money(inv.GSTCollected), money(inv.totalWithGst),
+      ]),
+      totals: [["Total:", totals.total], ["GST (5%):", totals.gst], ["Total+GST:", totals.totalWithGst]],
+    });
+  };
+
   if (loading || !company || !tableInfo) {
     return (
       <div className={styles.invoicePage} style={{ textAlign: "center" }}>
@@ -174,6 +189,7 @@ const TableDetailsPage = () => {
 
   return (
     <div className={styles.invoicePage}>
+      {printSheet}
       <div className={styles.controlsHeader}>
         <button
           className={commonStyles.buttonSecondary}
@@ -184,7 +200,7 @@ const TableDetailsPage = () => {
         <div className={styles.actionButtons}>
           <button
             className={commonStyles.button}
-            onClick={() => window.print()}
+            onClick={handlePrint}
           >
             Print
           </button>

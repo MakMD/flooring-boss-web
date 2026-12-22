@@ -12,15 +12,15 @@ import {
   FaCheck,
   FaPlus,
   FaPrint,
+  FaDownload,
 } from "react-icons/fa";
 
-// Імпортуємо бібліотеки для генерації PDF
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import { useInvoicePrint } from "../components/InvoicePrint";
 
 const PersonTableDetailsPage = () => {
   const { personId, tableId } = useParams();
   const navigate = useNavigate();
+  const { printInvoice, printSheet } = useInvoicePrint();
 
   const [person, setPerson] = useState(null);
   const [tableInfo, setTableInfo] = useState(null);
@@ -178,113 +178,22 @@ const PersonTableDetailsPage = () => {
     setNewInvoice((prev) => ({ ...prev, [name]: value }));
   };
 
-  // --- ЛОГІКА ГЕНЕРАЦІЇ PDF (ОПТИМІЗОВАНО ДЛЯ ДОВГИХ ТЕКСТІВ) ---
-  const handlePrint = () => {
-    const doc = new jsPDF();
+  const handleInvoice = (download = false) => {
+    const lines = [["TOTAL:", totals.baseTotal]];
+    if (person.has_holdback) lines.push(["Holdback 5%:", -totals.holdbackAmount]);
+    if (person.has_wcb) lines.push(["WCB 3%:", -totals.wcbAmount]);
+    if (person.has_gst) lines.push(["GST 5%:", totals.gstAmount]);
+    if (lines.length > 1) lines.push(["TOTAL PAYOUT:", totals.finalTotal]);
 
-    // Заголовок документа
-    doc.setFontSize(16);
-    doc.setFont("helvetica", "bold");
-    const title = `${person.name.toUpperCase()} — ${tableInfo.name}`;
-    doc.text(title, 14, 20);
-
-    // Підготовка даних таблиці
-    const tableColumn = ["#", "DATE", "ADDRESS", "WORK TYPE", "AMOUNT"];
-    const tableRows = invoices.map((inv, index) => [
-      index + 1,
-      inv.date,
-      inv.address,
-      inv.work_types?.work_type_templates?.name || "-",
-      `$${parseFloat(inv.total_income || 0).toFixed(2)}`,
-    ]);
-
-    // Рендер таблиці з оптимізованими колонками
-    autoTable(doc, {
-      startY: 30,
-      head: [tableColumn],
-      body: tableRows,
-      theme: "plain",
-      styles: {
-        fontSize: 10, // Зменшено шрифт для кращого вміщення
-        cellPadding: 4,
-      },
-      headStyles: {
-        fontStyle: "bold",
-        textColor: [0, 0, 0],
-        lineWidth: { bottom: 0.5 },
-        lineColor: [0, 0, 0],
-      },
-      bodyStyles: {
-        textColor: [0, 0, 0],
-        lineWidth: { bottom: 0.1 },
-        lineColor: [220, 220, 220],
-      },
-      columnStyles: {
-        0: { cellWidth: 12, halign: "right" },
-        1: { cellWidth: 28 }, // Date
-        2: { cellWidth: "auto" }, // Address (тягнеться)
-        3: { cellWidth: 50 }, // Work Type (розширено)
-        4: { cellWidth: 28, halign: "right" }, // Amount (вирівняно вправо)
-      },
-      margin: { top: 30, left: 14, right: 14 },
-    });
-
-    // Підсумки (Totals)
-    let finalY = doc.lastAutoTable.finalY + 15;
-    const adjustments = [person.has_holdback, person.has_wcb, person.has_gst].filter(Boolean).length;
-    const totalsHeight = adjustments ? (adjustments + 1) * 7 + 3 : 0;
-    if (finalY + totalsHeight > doc.internal.pageSize.getHeight() - 12) {
-      doc.addPage();
-      finalY = 20;
-    }
-    doc.setFontSize(11);
-
-    const addTotalRow = (label, amount, isBold = false) => {
-      doc.setFont("helvetica", isBold ? "bold" : "normal");
-      doc.text(label, 140, finalY, { align: "right" });
-      doc.text(
-        amount < 0
-          ? `-$${Math.abs(amount).toFixed(2)}`
-          : `$${amount.toFixed(2)}`,
-        180,
-        finalY,
-        { align: "right" },
-      );
-      finalY += 7;
-    };
-
-    addTotalRow("TOTAL:", totals.baseTotal, true);
-
-    if (person.has_holdback)
-      addTotalRow("Holdback 5%:", -totals.holdbackAmount);
-    if (person.has_wcb) addTotalRow("WCB 3%:", -totals.wcbAmount);
-    if (person.has_gst) addTotalRow("GST 5%:", totals.gstAmount);
-
-    if (person.has_gst || person.has_holdback || person.has_wcb) {
-      finalY += 3;
-      addTotalRow("TOTAL PAYOUT:", totals.finalTotal, true);
-    }
-
-    // Відкриття файлу у новій вкладці для друку
-    const pdfBlob = doc.output("blob");
-    const blobUrl = URL.createObjectURL(pdfBlob);
-    let viewer;
-    try {
-      viewer = window.open(blobUrl, "_blank");
-    } catch {
-      // Embedded browsers can reject a new window.
-    }
-    if (!viewer) {
-      URL.revokeObjectURL(blobUrl);
-      toast("Браузер заблокував нову вкладку. Відкрийте завантажений PDF для друку.");
-      doc.save("invoice.pdf");
-      return;
-    }
-    const cleanup = window.setInterval(() => {
-      if (!viewer.closed) return;
-      window.clearInterval(cleanup);
-      URL.revokeObjectURL(blobUrl);
-    }, 5000);
+    printInvoice({
+      title: `${person.name.toUpperCase()} — ${tableInfo.name}`,
+      columns: ["#", "DATE", "ADDRESS", "WORK TYPE", "AMOUNT"],
+      rows: invoices.map((inv, i) => [
+        i + 1, inv.date, inv.address, inv.work_types?.work_type_templates?.name || "-",
+        `$${parseFloat(inv.total_income || 0).toFixed(2)}`,
+      ]),
+      totals: lines,
+    }, download ? `Invoice_${person.name}_${tableInfo.name}` : null);
   };
 
   if (loading || !person || !tableInfo) {
@@ -303,6 +212,7 @@ const PersonTableDetailsPage = () => {
   return (
     <div className={styles.pageContainer}>
       <div className={styles.mobileLayout}>
+        {printSheet}
         <div className={styles.header}>
           <button
             className={commonStyles.buttonSecondary}
@@ -314,10 +224,16 @@ const PersonTableDetailsPage = () => {
 
           <div className={styles.headerButtons}>
             <button
-              onClick={handlePrint}
+              type="button" onClick={() => handleInvoice()}
               className={commonStyles.buttonSecondary}
             >
-              <FaPrint /> Print PDF
+              <FaPrint /> Print
+            </button>
+            <button
+              type="button" onClick={() => handleInvoice(true)}
+              className={commonStyles.buttonSecondary}
+            >
+              <FaDownload /> Download PDF
             </button>
             <button
               onClick={isEditing ? handleSaveChanges : () => setIsEditing(true)}

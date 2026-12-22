@@ -4,13 +4,13 @@ import { Link, useParams, useNavigate } from "react-router-dom";
 import { supabase } from "../supabaseClient";
 import { invoicePreviewCurrent } from "../utils/billingReview.js";
 import toast from "react-hot-toast";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import { useInvoicePrint } from "../components/InvoicePrint";
 import {
   FaArrowLeft,
   FaSearch,
   FaFileInvoiceDollar,
   FaPrint,
+  FaDownload,
   FaTrash,
   FaCheck,
 } from "react-icons/fa";
@@ -44,6 +44,7 @@ const StoreInvoices = ({ storeId }) => {
     return () => { mounted.current = false; };
   }, []);
   const navigate = useNavigate();
+  const { printInvoice, printSheet } = useInvoicePrint();
 
   const [store, setStore] = useState(null);
   const [invoicesHistory, setInvoicesHistory] = useState([]);
@@ -184,83 +185,42 @@ const StoreInvoices = ({ storeId }) => {
     }
   };
 
-  const handlePrint = async (invoice) => {
-    const toastId = toast.loading("Generating PDF...");
-    const { data: addrs, error, count } = await supabase
-      .from("addresses")
-      .select("date, address, work_order_number, total_amount", { count: "exact" })
-      .eq("store_invoice_id", invoice.id)
-      .order("date", { ascending: true });
+  const handleInvoice = async (invoice, download = false) => {
+    const toastId = toast.loading("Preparing invoice...");
+    try {
+      const { data: addrs, error, count } = await supabase
+        .from("addresses")
+        .select("date, address, work_order_number, total_amount", { count: "exact" })
+        .eq("store_invoice_id", invoice.id)
+        .order("date", { ascending: true });
 
-    if (error || !addrs?.length || count !== addrs.length) {
-      toast.error("Invoice links missing or incomplete. Review the invoice before printing.", { id: toastId });
-      return;
-    }
+      if (!mounted.current) { toast.dismiss(toastId); return; }
+      if (error || !addrs?.length || count !== addrs.length) {
+        toast.error("Invoice links missing or incomplete. Review the invoice before exporting.", { id: toastId });
+        return;
+      }
 
-    const linkedTotal = addrs.reduce((sum, row) => sum + Number(row.total_amount ?? 0), 0);
-    if (linkedTotal.toFixed(2) !== Number(invoice.total_amount ?? 0).toFixed(2) &&
-        !window.confirm("The current project amounts differ from the saved invoice total. Print for review anyway?")) {
+      const linkedTotal = addrs.reduce((sum, row) => sum + Number(row.total_amount ?? 0), 0);
+      if (linkedTotal.toFixed(2) !== Number(invoice.total_amount ?? 0).toFixed(2) &&
+          !window.confirm("The current project amounts differ from the saved invoice total. Continue for review anyway?")) {
+        toast.dismiss(toastId);
+        return;
+      }
+
       toast.dismiss(toastId);
-      return;
+      printInvoice({
+        title: `INVOICE — ${store.name}`,
+        subtitle: `Period: ${invoice.start_date} to ${invoice.end_date} · Status: ${invoice.status || "Pending"}`,
+        columns: ["DATE", "WO NUMBER", "ADDRESS", "AMOUNT"],
+        rows: addrs.map(addr => [
+          addr.date || "-", addr.work_order_number || "-", addr.address || "-",
+          `$${parseFloat(addr.total_amount || 0).toFixed(2)}`,
+        ]),
+        totals: [["TOTAL:", Number(invoice.total_amount ?? 0)]],
+      }, download ? `Invoice_${store.name}_${invoice.start_date}_to_${invoice.end_date}` : null);
+    } catch {
+      toast.error("Could not prepare the invoice.", { id: toastId });
     }
-
-    const doc = new jsPDF();
-
-    doc.setFontSize(16);
-    doc.setFont("helvetica", "bold");
-    doc.text(`INVOICE — ${store.name}`, 14, 20);
-    doc.setFontSize(11);
-    doc.setFont("helvetica", "normal");
-    doc.text(`Period: ${invoice.start_date} to ${invoice.end_date}`, 14, 28);
-    doc.text(`Status: ${invoice.status || "Pending"}`, 14, 34);
-
-    const tableColumn = ["DATE", "WO NUMBER", "ADDRESS", "AMOUNT"];
-    const tableRows = (addrs || []).map((addr) => [
-      addr.date || "-",
-      addr.work_order_number || "-",
-      addr.address || "-",
-      `$${parseFloat(addr.total_amount || 0).toFixed(2)}`,
-    ]);
-
-    autoTable(doc, {
-      startY: 45,
-      head: [tableColumn],
-      body: tableRows,
-      theme: "plain",
-      headStyles: {
-        fontStyle: "bold",
-        textColor: [0, 0, 0],
-        lineWidth: { bottom: 0.5 },
-        lineColor: [0, 0, 0],
-      },
-      bodyStyles: {
-        textColor: [0, 0, 0],
-        lineWidth: { bottom: 0.1 },
-        lineColor: [220, 220, 220],
-      },
-    });
-
-    let finalY = doc.lastAutoTable.finalY + 15;
-    if (finalY > doc.internal.pageSize.getHeight() - 12) {
-      doc.addPage();
-      finalY = 20;
-    }
-    doc.setFontSize(12);
-    doc.setFont("helvetica", "bold");
-    doc.text("TOTAL:", 130, finalY);
-    doc.text(
-      `$${parseFloat(invoice.total_amount || 0).toFixed(2)}`,
-      160,
-      finalY,
-    );
-
-    // Пряме завантаження файлу замість відкриття у новій вкладці
-    const safeStoreName = store.name.replace(/[^a-zA-Z0-9]/g, "_");
-    doc.save(
-      `Invoice_${safeStoreName}_${invoice.start_date}_to_${invoice.end_date}.pdf`,
-    );
-
-    toast.success("PDF Downloaded!", { id: toastId });
   };
 
   const handleDeleteInvoice = async (invoiceId) => {
@@ -290,6 +250,7 @@ const StoreInvoices = ({ storeId }) => {
 
   return (
     <div className={styles.pageContainer} lang="en">
+      {printSheet}
       <div className={styles.mainLayout}>
         <header className={styles.header}>
           <h1 className={styles.pageTitle}>{store.name} Invoices</h1>
@@ -395,9 +356,15 @@ const StoreInvoices = ({ storeId }) => {
                       <div className={styles.historyActions}>
                         <button
                           type="button" className={styles.rowButton}
-                          aria-label={`Print ${inv.name}`} title="Print invoice" onClick={() => handlePrint(inv)}
+                          aria-label={`Print ${inv.name}`} title="Print invoice" onClick={() => handleInvoice(inv)}
                         >
                           <FaPrint aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button" className={styles.rowButton}
+                          aria-label={`Download PDF ${inv.name}`} title="Download PDF" onClick={() => handleInvoice(inv, true)}
+                        >
+                          <FaDownload aria-hidden="true" />
                         </button>
                         <button
                           type="button" className={`${styles.rowButton} ${styles.dangerAction}`}
