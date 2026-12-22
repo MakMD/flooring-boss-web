@@ -782,6 +782,9 @@ details_uk is a brief, natural Ukrainian description of the practical scope of T
 For labor put the action and unique row facts (measurements, delivery, exclusions) in details_uk.
 Do not restate linked instructions or room lists there. Keep every operational detail in its own
 instruction, once, including restrictions and who supplies or performs the work.
+Record each instruction once per work scope. Keep distinct zones, actors, measurements,
+exceptions and prohibitions even when their wording overlaps. Do not repeat a room list
+or ALL AREAS in details_uk when already captured by area or a linked instruction.
 When a note covers the full action, leave details_uk empty unless it adds a unique fact.
 Keep fitting type (rubber/vinyl etc.) in the same instruction as its supply requirement.
 Separate silicone rules by location and responsible trade. Never infer a trade for windows
@@ -1053,6 +1056,17 @@ export function checkPdfLabor(page: Page, hint: string, image: number): Issue[] 
     "Сторінка " + image + ". Рядків Labour без точного збігу з PDF — " + missing +
     ". Звірте кількість, одиниці, ставку та суму.");
   return issues;
+}
+
+// Collapse complete equivalent directions only. Any extra condition, measurement
+// or location keeps the original distinct. Both source lines remain available.
+function instructionKey(value: string) {
+  return key(value).replace(/[.!]+$/, "")
+    .replace(/^(?:PLEASE )?(?:DO NOT|DON'T|NEVER) (?:APPLY |USE )?SILICONE$/, "DO NOT SILICONE")
+    .replace(/^(?:PLEASE )?(?:SEE|REFER TO) (?:THE )?PLANS$/, "SEE PLANS")
+    .replace(/^(?:INSTALL|LAY) PERPENDICULAR TO (?:THE )?(?:FLOOR )?JOISTS$/, "INSTALL PERPENDICULAR TO JOISTS")
+    .replace(/^НЕ (?:НАНОСИТИ|НАНОСЬТЕ|ВИКОРИСТОВУВАТИ|ВИКОРИСТОВУЙТЕ) СИЛІКОН$/, "НЕ НАНОСИТИ СИЛІКОН")
+    .replace(/^(?:ДИВ\.|ДИВІТЬСЯ|ДИВИСЬ) ПЛАНИ$/, "ДИВ. ПЛАНИ");
 }
 
 export function buildResult(inputs: PageInput[], initialIssues: Issue[] = []) {
@@ -1465,13 +1479,16 @@ export function buildResult(inputs: PageInput[], initialIssues: Issue[] = []) {
       };
       const existing = instructions.find(
         (instruction) =>
-          key(instruction.original) === key(original) &&
+          (key(instruction.original) === key(original) ||
+            (effectiveScope !== "unknown" && ukrainian &&
+              instructionKey(instruction.original) === instructionKey(original) &&
+              instructionKey(instruction.ukrainian) === instructionKey(ukrainian))) &&
           instruction.work_type_id === (target?.id ?? null) &&
           instruction.scope === effectiveScope,
       );
       if (existing) {
         existing.sources.push(source);
-        if (key(existing.ukrainian) !== key(ukrainian)) {
+        if (instructionKey(existing.ukrainian) !== instructionKey(ukrainian)) {
           issue(
             issues,
             "TRANSLATION_CONFLICT",

@@ -94,5 +94,68 @@ test("profile type and installer duty survive compacting the transition summary"
   const duty = "Монтажник має надати та встановити перехідний профіль для наданого матеріалу.";
   const review = scanImportReview({work_types:[{...row("qa","",1),name:"Install transition",
     details_uk:"Постачання та монтаж гумового або вінілового перехідного профілю.",line_notes:duty}]});
-  assert.equal(review.rows[0].notes, "Перехідний профіль — гумовий або вініловий.\n"+duty);
+  assert.equal(review.rows[0].notes, "Монтажник має надати та встановити гумовий або вініловий перехідний профіль для наданого матеріалу.");
+});
+
+test("v57 room lists and main floor paraphrases only suppress redundant labels", () => {
+  const read = (area, details_uk) => scanImportReview({work_types:[
+    {...row("qa", area, 100), details_uk}
+  ]}).rows[0].notes;
+  const rooms = "LAUNDRY, BEDROOM, HALLWAY";
+  for (const text of [
+    "Поставити й укласти клейовий LVP на цокольному поверсі: у пральні, спальні та коридорі.",
+    "Укласти вініл у пральні, спальні та коридорі.",
+  ]) assert.equal(read(rooms, text), text);
+  const floor = "Увесь основний (перший) поверх.";
+  assert.equal(read("Whole main floor", floor), floor);
+  for (const text of ["Укласти вініл у пральні та спальні.",
+    "Монтаж не виконувати у пральні, спальні та коридорі.",
+    "Монтаж тільки у пральні, спальні та коридорі."]) {
+    assert.match(read(rooms, text), /Зона:/);
+    assert.ok(read(rooms, text).includes(text));
+  }
+});
+
+test("v57 PDF warning keeps distinct facts but displays the plan mismatch once", () => {
+  const message = "У Project Plan зазначено LAMINATE, тоді як у рядку робіт зазначено монтаж LVT/LVP; потрібна перевірка типу покриття.";
+  const base = {severity:"review",path:"images.1"};
+  const issues = scanImportReview({work_types:[row("qa","",100)],issues:[
+    {...base,code:"FLOORING_TYPE_CONFLICT",message:"Тип покриття різний."},
+    {...base,code:"OCR_UNCERTAINTY",message},
+    {...base,code:"OCR_UNCERTAINTY",message:message+" Площа 123 SF."}
+  ]}).issues;
+  assert.ok(!issues.includes(message));
+  assert.ok(issues.includes(message+" Площа 123 SF."));
+});
+
+test("v58 transition preserves type and installer without repeating the action", () => {
+  const summary = "Забезпечити та встановити гумовий або вініловий перехідний профіль.";
+  const duty = "Монтажник має забезпечити та встановити перехідний профіль для наданого матеріалу.";
+  const check = (details_uk,ukrainian) => scanImportReview({
+    work_types:[{...row("qa","",1), name:"Supply and install transition", details_uk}],
+    instructions:[{scope:"work", work_type_id:"qa", original:"Installer must supply and install transition for supplied material.",ukrainian}]
+  }).rows[0];
+  const result = check(summary,duty);
+  assert.equal(result.notes, "Монтажник має забезпечити та встановити гумовий або вініловий перехідний профіль для наданого матеріалу.");
+  assert.ok(!result.reviewReasons?.includes("неповна інструкція"));
+  assert.ok(check(summary,"Не встановлювати перехідний профіль.").notes.includes("Не встановлювати"));
+  assert.ok(check(summary,duty+" Лише у підвалі.").notes.includes("Лише у підвалі."));
+  assert.ok(check(summary.replace("профіль.","профіль у кімнаті 2."),duty).notes.includes("кімнаті 2"));
+});
+
+test("v58 unresolved window note replaces only the corresponding warning on its own page", () => {
+  const ukrainian = "Нанести силікон навколо плінтусних лиштв на вікнах, а також з нижнього боку верхніх шаф.";
+  const warning = "Не зазначено, хто відповідає за силіконування лиштв на вікнах і нижнього боку верхніх шаф.";
+  const review = (path,message) => scanImportReview({
+    work_types:[row("qa","",100)],
+    instructions:[{scope:"general",original:"Silicone around window trims and underside of upper cabinets.",ukrainian,sources:[{image:1}]}],
+    issues:[{severity:"review",code:"OCR_UNCERTAINTY",path,message},
+      {severity:"review",code:"LABOR_TOTAL_MISMATCH",path:"total_amount",message:"Сума не збігається."}]
+  });
+  const result=review("images.1",warning);
+  assert.equal(result.issues.filter(x=>x.includes("шаф")).length,1);
+  assert.ok(result.issues.some(x=>x.includes(ukrainian)));
+  assert.ok(result.issues.includes("Сума не збігається."));
+  assert.ok(review("images.2",warning).issues.includes(warning));
+  assert.ok(review("images.1",warning+" Перевірте площу.").issues.includes(warning+" Перевірте площу."));
 });

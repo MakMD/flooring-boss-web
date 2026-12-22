@@ -75,6 +75,13 @@ export function workTranslation(value) {
   return stripWorkPrices(value).split("\n").map(translateLine).join("\n");
 }
 
+// Enrich only the complete, unqualified installer duty. This same transformation
+// lets evidence checks verify the exact sentence after adding the fitting type.
+export function withTransitionType(text) {
+  return text.replace(/^(монтажник (?:має |повинен )?(?:поставити|надати|забезпечити) (?:й|і|та) (?:установити|встановити) )(перехідний профіль для наданого матеріалу[.]?)$/iu,
+    "$1гумовий або вініловий $2");
+}
+
 // Older imports appended catalog rows directly to the saved instructions.
 export function workerTaskInstructions(value) {
   return workTranslation(value).split("\n")

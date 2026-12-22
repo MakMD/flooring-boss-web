@@ -1,7 +1,7 @@
 import { scanChecks } from "./scanChecks.js";
 import { importedWorkAmount, plannedSquareFeet } from "./workDetails.js";
 import { scanRowTranslation } from "./scanTranslation.js";
-import { stripWorkPrices, workerTaskInstructions } from "./workerInstructions.js";
+import { stripWorkPrices, workerTaskInstructions, withTransitionType } from "./workerInstructions.js";
 import { scanWorkName } from "./scanWorkName.js";
 import { checkRowOperation, isFlooringInstallation, localizedScanWorkName, scanMaterialLabel, scanRowCategory, scanWorkScope, surfaceScope } from "./scanWorkScope.js";
 
@@ -12,6 +12,7 @@ const phrase = text => text.toLowerCase().replace(/[.!;]+$/u, "").replace(/\s+/g
     "вирівнювання та шліфування підлоги; вирівнювальну суміш надає монтажник");
 // Compare only the generated zone label. Keep source notes, qualifiers and negations intact.
 const zoneKey = text => phrase(text)
+  .replace(/^(?:увесь|весь) основний(?: \(перший\))? поверх$/u, "увесь основний поверх")
   .replace(/сходовий майданчик/gu, "майданчик")
   .replace(/пральної та сушильної машин/gu, "пральна машина та сушарка")
   .replace(/(?<!\p{L})пральні(?!\p{L})/gu, "пральня")
@@ -22,28 +23,31 @@ function hasZone(body, label) {
   const key = zoneKey(label);
   return body.split(/[\n.!?]+/u).some(line => {
     const value = zoneKey(line.trim());
-    return value === key || value.startsWith(key + " — ") ||
-      (/^(?:укласти|монтаж|поставити та змонтувати|зона)[^:]*:/u.test(value) &&
-        (value.endsWith(": " + key) || value.endsWith(": у " + key))) ||
-      value === "переміщення " + key;
+    if (value === key || value.startsWith(key + " — ") || value === "переміщення " + key) return true;
+    // Only a positive installation statement can replace a generated room list.
+    const action = /^(?:поставити (?:й|і|та) )?(?:укласти|вкласти|змонтувати|монтаж|зона)(?=[ :])/u;
+    if (!action.test(line.trim().toLowerCase()) ||
+        /(?<!\p{L})(?:не|ні|без|крім|окрім|виключити|винятком|тільки|лише|якщо)(?!\p{L})/iu.test(line)) return false;
+    return [": ", ": у ", ": в ", " у ", " в "].some(prefix => value.endsWith(prefix + key));
   });
 }
 const sentences = text => text.split(/(?<=[.!?])\s+|\n+/u).filter(Boolean);
-function taskNotes(parts, summary, area) {
+function taskNotes(parts, summary, area, allAreas) {
   const notes = [...new Set(parts.map(workerTaskInstructions).filter(Boolean))];
+  const introParts = sentences(workerTaskInstructions(summary));
+  // Never merge across rows, or across a qualifier such as a room, quantity or exclusion.
+  const typedSummary = /^(?:постачання та монтаж гумового або вінілового перехідного профілю|(?:забезпечити|поставити|надати) (?:та|й|і) (?:установити|встановити) гумовий або вініловий перехідний профіль)\.?$/iu;
+  const duty = notes.findIndex(text => withTransitionType(text) !== text);
+  const merge = duty >= 0 && notes.length === 1 && introParts.some(text => typedSummary.test(text));
+  if (merge) notes[duty] = withTransitionType(notes[duty]);
   const known = new Set(notes.flatMap(sentences).map(phrase));
-  // Suppress a generic heading only when the linked note retains the exact profile and supplier.
-  const suppliedTransition = notes.some(text =>
-    /^монтажник (?:має |повинен )?(?:поставити|надати) та встановити перехідний профіль для наданого матеріалу[.]?$/iu.test(text));
-  const intro = sentences(workerTaskInstructions(summary)).map(sentence => {
-    if (suppliedTransition && phrase(sentence) === "постачання та монтаж гумового або вінілового перехідного профілю") {
-      return "Перехідний профіль — гумовий або вініловий.";
-    }
-    return sentence;
-  }).filter(sentence => {
+  const intro = introParts.filter(sentence => {
     const key = phrase(sentence);
+    if (merge && typedSummary.test(sentence)) return false;
     if (known.has(key)) return false;
-    if (suppliedTransition && key === "постачання та монтаж перехідного профілю") return false;
+    if (allAreas && notes.length && /^(?:усі|всі) зони$/u.test(key) &&
+        notes.some(note => /^(?:укласти|вкласти|змонтувати) /iu.test(note))) return false;
+    if (duty >= 0 && key === "постачання та монтаж перехідного профілю") return false;
     known.add(key);
     return true;
   });
@@ -123,7 +127,7 @@ export function scanImportReview(data, translationNeedsReview = false, templates
       ...(scope.notesByWork.get(row) ?? []).map(note => note.text),
       fallback.scopeNotes,
     ];
-    const notes = row.category === "labor" ? taskNotes(parts, translation, area)
+    const notes = row.category === "labor" ? taskNotes(parts, translation, area, /^all areas$/i.test(row.area?.trim()))
       : [...new Set([row.details_uk ? translation : "", ...parts].map(stripWorkPrices).filter(Boolean))].join("\n");
     return {
       ...row,
@@ -146,9 +150,16 @@ export function scanImportReview(data, translationNeedsReview = false, templates
   const conflicts = new Set(Array.isArray(data.issues) ? data.issues
     .filter(i => i?.code === "FLOORING_TYPE_CONFLICT" && i.severity === "review").map(i => i.path) : []);
   const duplicatePlanWarning = i => i.code === "OCR_UNCERTAINTY" && i.path && conflicts.has(i.path) &&
-    /^(?:у плані проєкту|у project plan|project plan) (?:зазначено |вказано )?(?:laminate|ламінат),? (?:а )?в рядку монтажу [—–-] (?:lvt\/lvp|lvp|вініл)(?:[;,] тип покриття потребує уточнення)?[.]?$/iu.test((i.message ?? "").trim());
+    /^(?:у плані проєкту|у project plan|project plan) (?:зазначено |вказано )?(?:laminate|ламінат),? (?:а |тоді як )?[ву] рядку (?:монтажу [—–-]|робіт зазначено монтаж) (?:lvt\/lvp|lvp|вініл)(?:[;,] (?:тип покриття потребує уточнення|потрібна перевірка типу покриття))?[.]?$/iu.test((i.message ?? "").trim());
+  // A specific unresolved direction already asks for its installer. Only suppress
+  // a standalone "installer unspecified" warning for the same surfaces and page.
+  const sealLocations = /^(?:нанести силікон|герметизувати силіконом) навколо (?:плінтусних )?лиштв на вікнах,? (?:а також|і|та) (?:уздовж нижнього боку|знизу|з нижнього боку) верхніх шаф[.]?$/iu;
+  const sealPages = new Set(scope.unresolved.filter(note => sealLocations.test(note.text))
+    .flatMap(note => (note.sources ?? []).map(source => "images." + source.image)));
+  const duplicateInstallerWarning = i => i.code === "OCR_UNCERTAINTY" && sealPages.has(i.path) &&
+    /^(?:не зазначено, хто відповідає за силіконування лиштв на вікнах і нижнього боку верхніх шаф|для герметизації лиштв на вікнах і нижнього боку верхніх шаф відповідального виконавця не зазначено)[.]?$/iu.test(i.message?.trim());
   const reviewMessages = Array.isArray(data.issues)
-    ? data.issues.filter((issue) => issue?.severity === "review" && !duplicatePlanWarning(issue)).map((issue) => issue.message)
+    ? data.issues.filter((issue) => issue?.severity === "review" && !duplicatePlanWarning(issue) && !duplicateInstallerWarning(issue)).map((issue) => issue.message)
     : data.warnings;
   const issues = Array.isArray(reviewMessages)
     ? reviewMessages.filter((message) => typeof message === "string" && message.trim())

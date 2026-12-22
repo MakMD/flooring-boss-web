@@ -1,4 +1,4 @@
-import { workerTaskInstructions } from "./workerInstructions.js";
+import { workerTaskInstructions, withTransitionType } from "./workerInstructions.js";
 
 // Confidence means independent evidence checks, never an AI probability.
 export function scanChecks(data, rows, scope, issues) {
@@ -37,7 +37,11 @@ export function scanChecks(data, rows, scope, issues) {
     if (!row) continue;
     for (const note of notes) {
       if (!note.ukrainian || !/[\u0400-\u04ff]/u.test(note.ukrainian)) guard(row, "переклад");
-      if (note.text && !row.notes.includes(workerTaskInstructions(note.text))) guard(row, "неповна інструкція");
+      if (!note.text) continue;
+      const expected = workerTaskInstructions(note.text);
+      if (!row.notes.includes(expected) && !row.notes.split("\n").includes(withTransitionType(expected))) {
+        guard(row, "неповна інструкція");
+      }
     }
   }
   for (const issue of Array.isArray(data.issues) ? data.issues : []) {

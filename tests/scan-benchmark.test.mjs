@@ -179,3 +179,15 @@ for (const [name, input, expected] of cases) {
     expected(result, scanImportReview(result, text.needsReview), text);
   });
 }
+
+test("equivalent directives share evidence but never cross work IDs or swallow exceptions", () => {
+  const first = {...taskNote, original:"Do not silicone.", ukrainian:"Не наносити силікон."};
+  const repeated = {...first,original:"Please do not apply silicone!",ukrainian:"Не наносьте силікон!"};
+  const result = buildResult(single({rows:[row(),row({printed_line_id:"2",area:"Basement"})],
+    labor_total_raw:"360", instructions:[first,repeated,taskNote,{...repeated,row_index:2},
+      {...repeated,original:"Do not silicone except in room 2.",ukrainian:"Не наносити силікон, крім кімнати 2."}]}));
+  assert.equal(result.instructions.length,4);
+  assert.deepEqual(result.instructions[0].sources.map(s => s.raw_text),[first.original,repeated.original]);
+  assert.notEqual(result.instructions[0].work_type_id,result.instructions[2].work_type_id);
+  assert.ok(!result.issues.some(i => i.code === "TRANSLATION_CONFLICT"));
+});
