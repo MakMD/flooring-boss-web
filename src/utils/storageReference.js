@@ -1,4 +1,4 @@
-const buckets = new Set(["original-photos", "material-photos", "worker-photos", "worker-documents"]);
+const buckets = new Set(["original-photos", "material-photos", "worker-photos", "worker-documents", "builder_instruction", "address-files"]);
 
 // Decode URL paths once; raw object keys must retain literal percent characters.
 export function storageReference(value, fallbackBucket, origin) {

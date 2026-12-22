@@ -48,11 +48,7 @@ const PhotoUploader = ({
 
         if (uploadError) throw uploadError;
 
-        const { data } = supabase.storage
-          .from(bucketName)
-          .getPublicUrl(fileName);
-
-        return data.publicUrl;
+        return bucketName + "/" + fileName;
       });
 
       // Чекаємо, поки ВСІ файли завантажаться одночасно

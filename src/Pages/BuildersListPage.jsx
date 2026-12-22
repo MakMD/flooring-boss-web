@@ -1,3 +1,4 @@
+import { StorageImage } from "../components/StorageMedia";
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "../supabaseClient";
 import {
@@ -114,13 +115,9 @@ const BuildersListPage = () => {
 
       if (uploadError) throw new Error(uploadError.message);
 
-      const { data: publicUrlData } = supabase.storage
-        .from("builder_instruction")
-        .getPublicUrl(fileName);
-
       setFormData((prev) => ({
         ...prev,
-        instruction_image_url: publicUrlData.publicUrl,
+        instruction_image_url: "builder_instruction/" + fileName,
       }));
 
       toast.success("Фото успішно завантажено!", { id: toastId });
@@ -301,7 +298,7 @@ const BuildersListPage = () => {
                       <div className={styles.imagePreviewContainer}>
                         <button type="button" className={styles.imageButton} aria-label="Збільшити фото інструкції"
                           onClick={() => setLightboxImage(formData.instruction_image_url)}>
-                          <img src={formData.instruction_image_url} alt="" className={styles.instructionImage} />
+                          <StorageImage bucket="builder_instruction" src={formData.instruction_image_url} alt="" className={styles.instructionImage} />
                         </button>
                         <button
                           type="button"
@@ -377,7 +374,7 @@ const BuildersListPage = () => {
                   <div className={styles.imagePreviewContainer}>
                     <button type="button" className={styles.imageButton} aria-label="Збільшити фото інструкції"
                       onClick={() => setLightboxImage(previewBuilder.instruction_image_url)}>
-                      <img src={previewBuilder.instruction_image_url} alt="" className={styles.instructionImage} />
+                      <StorageImage bucket="builder_instruction" src={previewBuilder.instruction_image_url} alt="" className={styles.instructionImage} />
                     </button>
                   </div>
                 )}
@@ -398,7 +395,7 @@ const BuildersListPage = () => {
           onClose={() => setLightboxImage(null)} closeOnBackdrop>
           <button type="button" className={styles.lightboxCloseBtn}
             onClick={() => setLightboxImage(null)} aria-label="Закрити фото"><FaTimes aria-hidden="true" /></button>
-          <img src={lightboxImage} alt="Фото інструкції білдера" className={styles.lightboxImage} />
+          <StorageImage bucket="builder_instruction" src={lightboxImage} alt="Фото інструкції білдера" className={styles.lightboxImage} />
         </BuilderDialog>
       )}
     </div>

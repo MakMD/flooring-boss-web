@@ -1,3 +1,4 @@
+import { StorageImage } from "./StorageMedia";
 import { useEffect, useState } from "react";
 import { FaBookOpen, FaBuilding, FaClock, FaClipboardList, FaChevronDown } from "react-icons/fa";
 import { supabase } from "../supabaseClient";
@@ -8,7 +9,7 @@ export function BuilderInstructionContent({ task }) {
     <div className={styles.builderInstructions}>
       {task.builder_instructions}
       {task.builder_instruction_image_url && (
-        <img className={styles.builderInstructionImage} loading="lazy" referrerPolicy="no-referrer"
+        <StorageImage bucket="builder_instruction" className={styles.builderInstructionImage} loading="lazy" referrerPolicy="no-referrer"
           src={task.builder_instruction_image_url} alt="Інструкція білдера" />
       )}
     </div>

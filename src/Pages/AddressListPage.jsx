@@ -386,7 +386,7 @@ const AddressListPage = () => {
         const contentType = extension === "pdf" ? "application/pdf" : "image/" + (extension === "jpg" ? "jpeg" : extension);
         const { error } = await bucket.upload(path, file, { contentType });
         if (error) throw new Error("Не вдалося зберегти «" + file.name + "»: " + error.message);
-        url = bucket.getPublicUrl(path).data.publicUrl;
+        url = "original-photos/" + path;
         uploadedScanFiles.current.set(file, url);
       }
       originalUrls.push(url);
