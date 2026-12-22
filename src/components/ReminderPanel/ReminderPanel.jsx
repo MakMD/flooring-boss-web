@@ -73,7 +73,6 @@ const ReminderPanel = () => {
         <div className={styles.titleGroup}>
           <FaExclamationTriangle className={styles.icon} />
           <h2 className={styles.panelTitle}>Action Required</h2>
-          {/* НОВЕ: Бульбашка з загальною кількістю */}
           {reminders.length > 0 && (
             <span className={styles.totalBadge} title="Total pending items">
               {reminders.length}
@@ -85,7 +84,6 @@ const ReminderPanel = () => {
           <button onClick={prevWeek} className={styles.navButton}>
             <FaChevronLeft />
           </button>
-          {/* НОВЕ: Контейнер для дати та лічильника тижня */}
           <div className={styles.weekInfo}>
             <span className={styles.weekLabel}>{dateRangeLabel}</span>
             <span className={styles.weekCount}>

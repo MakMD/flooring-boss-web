@@ -1078,7 +1078,6 @@ const AddressDetailsPage = ({ embeddedAddressId, onSaved, focusWorkId, suggested
   return (
     <div className={embedded ? styles.embeddedContainer : styles.pageContainer}>
       <div className={styles.mobileLayout}>
-        {/* === LIGHTBOX З КНОПКАМИ SHARE ТА DOWNLOAD === */}
         {lightboxOpen && createPortal(
           <dialog
             ref={lightboxRef}

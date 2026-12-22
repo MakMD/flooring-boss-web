@@ -50,7 +50,7 @@ const StatsCard = ({
                 width: `${segment.value}%`,
                 backgroundColor: segment.color,
               }}
-              title={segment.label} // ДОДАНО TOOLTIP
+              title={segment.label}
             />
           ))}
         </div>

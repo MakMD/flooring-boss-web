@@ -21,7 +21,6 @@
   padding: 20px;
 }
 
-/* ОНОВЛЕНИЙ :hover */
 .companyItem:not(.editing):hover {
   box-shadow: var(--shadow-md);
   border-color: var(--gold-edge);

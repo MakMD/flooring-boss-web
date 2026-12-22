@@ -10,7 +10,6 @@ export const useAnalytics = () => {
     projectsBreakdown: [],
     materialsUsed: 0,
     prevWeekMaterials: 0,
-    // НОВІ ПОЛЯ ДЛЯ СТАТИСТИКИ
     materialsUsage: [],
     personStats: [],
   });
@@ -20,7 +19,6 @@ export const useAnalytics = () => {
     const fetchStats = async () => {
       setLoading(true);
       try {
-        // Додаємо виклики нових функцій
         const [
           incomeRes,
           prevIncomeRes,
@@ -29,8 +27,8 @@ export const useAnalytics = () => {
           breakdownRes,
           materialsRes,
           prevMaterialsRes,
-          materialsUsageRes, // Новий запит
-          personStatsRes, // Новий запит
+          materialsUsageRes,
+          personStatsRes,
         ] = await Promise.all([
           supabase.rpc("get_total_income_current_month"),
           supabase.rpc("get_total_income_previous_month"),
@@ -62,7 +60,6 @@ export const useAnalytics = () => {
           materialsUsed: materialsRes.data[0]?.materials_used_count || 0,
           prevWeekMaterials:
             prevMaterialsRes.data[0]?.materials_used_count || 0,
-          // Зберігаємо нові дані
           materialsUsage: materialsUsageRes.data || [],
           personStats: personStatsRes.data || [],
         });

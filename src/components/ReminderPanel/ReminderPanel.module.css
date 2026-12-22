@@ -35,7 +35,6 @@
   font-weight: 600;
 }
 
-/* --- НОВЕ: Стиль для бульбашки (Badge) --- */
 .totalBadge {
   background-color: var(--color-danger);
   color: white;
@@ -79,7 +78,6 @@
   color: var(--color-primary);
 }
 
-/* --- НОВЕ: Інформація про тиждень --- */
 .weekInfo {
   display: flex;
   flex-direction: column;
@@ -95,7 +93,6 @@
   white-space: nowrap;
 }
 
-/* ОНОВЛЕНО: Стиль "хайлайтер" (виділення) */
 .weekCount {
   font-size: 0.75rem;
   font-weight: 700;

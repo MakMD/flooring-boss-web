@@ -45,7 +45,6 @@ const CompanyList = ({
     <div className={styles.companyListContainer}>
       <ul className={styles.companyGrid}>
         {companies.map((company) => {
-          // ОНОВЛЕНО: Використовуємо нове поле 'table_count' з RPC-функції
           const tableCount = company.table_count || 0;
           return (
             <li

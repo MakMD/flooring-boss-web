@@ -57,7 +57,6 @@
   word-break: break-word;
 }
 
-/* ОНОВЛЕНО: Стилі для індикатора прогресу */
 .progressBarContainer {
   display: flex;
   width: 100%;

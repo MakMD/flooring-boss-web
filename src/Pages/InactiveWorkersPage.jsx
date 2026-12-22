@@ -49,7 +49,7 @@ const InactiveWorkersPage = () => {
         <div className={styles.header}>
           <button
             className={commonStyles.buttonSecondary}
-            onClick={() => navigate(-1)} // Виправлено: тепер повертає назад
+            onClick={() => navigate(-1)}
             style={{ border: "none" }}
           >
             <FaArrowLeft /> Back

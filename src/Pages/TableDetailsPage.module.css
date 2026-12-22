@@ -110,7 +110,6 @@
   vertical-align: middle;
 }
 
-/* ВИПРАВЛЕНО: Фон для заголовка таблиці */
 .invoiceTable th {
   background-color: var(--color-surface-accent);
   font-weight: 500;
@@ -132,7 +131,6 @@
   box-sizing: border-box;
 }
 
-/* ВИПРАВЛЕНО: Фон для рядка з підсумком */
 .totalRow td {
   font-weight: bold;
   background-color: var(--color-surface-accent);

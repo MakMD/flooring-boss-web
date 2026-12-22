@@ -146,7 +146,6 @@ const CompanyTablesPage = () => {
         />
       </div>
 
-      {/* ВИПРАВЛЕНО: Форма додавання тепер завжди видима */}
       <div className={styles.addTableForm}>
         <input
           type="text"

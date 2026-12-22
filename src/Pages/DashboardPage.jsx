@@ -75,7 +75,6 @@ const DashboardPage = () => {
       <div className={styles.layout}>
         <div className={styles.mainContent}>
           <ReminderPanel />
-          {/* ДОДАНО НОВИЙ БЛОК СТАТИСТИКИ */}
           <PersonStats stats={stats.personStats} loading={loading} />
         </div>
         <aside className={styles.sidebar}>

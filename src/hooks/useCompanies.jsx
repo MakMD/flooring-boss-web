@@ -9,7 +9,6 @@ export const useCompanies = () => {
   const fetchCompanies = useCallback(async () => {
     setLoading(true);
 
-    // ОНОВЛЕНО: Викликаємо нашу нову RPC-функцію замість прямого запиту до таблиці
     const { data, error } = await supabase.rpc("get_companies_with_counts");
 
     if (error) {

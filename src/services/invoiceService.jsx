@@ -46,7 +46,7 @@ export const addInvoiceForWorker = async (workerId, addressData) => {
     if (personError) throw personError;
 
     const personTables = personData.tables || [];
-    // ВИПРАВЛЕНО: Використовуємо локальну дату замість new Date(string)
+    // Parse date-only values locally to avoid shifting the invoice day in western time zones.
     const invoiceDate = createLocalDate(addressData.date);
     const tableName = getInvoiceTableNameForDate(invoiceDate);
 
@@ -116,7 +116,6 @@ export const removeInvoiceForWorker = async (workerId, addressData) => {
     if (personError) throw personError;
 
     const personTables = personData.tables || [];
-    // ВИПРАВЛЕНО: Використовуємо локальну дату
     const invoiceDate = createLocalDate(addressData.date);
     const tableName = getInvoiceTableNameForDate(invoiceDate);
 

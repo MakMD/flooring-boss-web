@@ -106,7 +106,6 @@ const router = createBrowserRouter(
           path: "worker-portal",
           element: <WorkerPortal />,
         },
-        // НОВИЙ МАРШРУТ ДЛЯ АДМІНА: РЕЖИМ ПЕРЕГЛЯДУ ПРАЦІВНИКА
         {
           path: "worker-view/:personId",
           element: (
