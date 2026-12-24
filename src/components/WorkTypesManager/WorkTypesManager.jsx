@@ -200,7 +200,7 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
     }
 
     try {
-      const { error } = await supabase.functions.invoke(
+      const { data, error } = await supabase.functions.invoke(
         "send-whatsapp-notification",
         {
           body: {
@@ -225,8 +225,12 @@ const WorkTypesManager = ({ addressId, addressData, onSaved, focusWorkId, sugges
         toast.error(
           `Помилка: ${typeof errorDetails === "string" ? errorDetails : "Не вдалося відправити SMS"}`,
         );
+      } else if (data?.messageId === 'skipped_past_date') {
+        toast("SMS пропущено через минулу дату.");
+      } else if (data?.success === true && data.messageId) {
+        toast.success("Сервіс прийняв SMS до відправлення.");
       } else {
-        toast.success("SMS успішно відправлено!");
+        toast.error("Відправлення SMS не підтверджено.");
       }
     } catch (err) {
       console.error("Error invoking notification function:", err);

@@ -56,28 +56,32 @@ const StoreInvoices = ({ storeId }) => {
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
 
+  const loadSequence = useRef(0);
+  const [loadFailed, setLoadFailed] = useState(false);
   const fetchPageData = useCallback(async () => {
+    const sequence = ++loadSequence.current;
+    setLoadFailed(false);
     setLoading(true);
-    const [storeRes, invoicesRes] = await Promise.all([
-      supabase.from("stores").select("*").eq("id", storeId).single(),
-      supabase
-        .from("store_invoices")
-        .select("*")
-        .eq("store_id", storeId)
-        .order("created_at", { ascending: false }),
-    ]);
-
-    if (!mounted.current) return;
-    if (storeRes.error) {
-      toast.error("Store not found");
-      navigate("/store-invoices");
-      return;
+    try {
+      const [storeRes, invoicesRes] = await Promise.all([
+        supabase.from("stores").select("*").eq("id", storeId).single(),
+        supabase.from("store_invoices").select("*")
+          .eq("store_id", storeId)
+          .order("created_at", { ascending: false }),
+      ]);
+      if (!mounted.current || sequence !== loadSequence.current) return;
+      if (storeRes.error || !storeRes.data || invoicesRes.error || !Array.isArray(invoicesRes.data)) {
+        setLoadFailed(true);
+        return;
+      }
+      setStore(storeRes.data);
+      setInvoicesHistory(invoicesRes.data);
+    } catch {
+      if (mounted.current && sequence === loadSequence.current) setLoadFailed(true);
+    } finally {
+      if (mounted.current && sequence === loadSequence.current) setLoading(false);
     }
-
-    setStore(storeRes.data);
-    setInvoicesHistory(invoicesRes.data || []);
-    setLoading(false);
-  }, [storeId, navigate]);
+  }, [storeId]);
 
   useEffect(() => {
     fetchPageData();
@@ -234,16 +238,29 @@ const StoreInvoices = ({ storeId }) => {
     const { error } = await supabase
       .from("store_invoices")
       .delete()
-      .eq("id", invoiceId);
+      .eq("store_id", storeId)
+      .eq("id", invoiceId)
+      .select("id")
+      .single();
 
     if (error) {
-      toast.error("Failed to delete invoice.");
+      toast.error("Deletion unconfirmed. Check invoice history before retrying.");
       console.error(error);
     } else {
       toast.success("Invoice deleted.");
       fetchPageData();
     }
   };
+
+  if (loadFailed) {
+    return (
+      <section className={styles.pageContainer} role="alert">
+        <p>Could not load the store and invoice history.</p>
+        <button type="button" onClick={fetchPageData}>Retry</button>
+        <button type="button" onClick={() => navigate("/store-invoices")}>Back to stores</button>
+      </section>
+    );
+  }
 
   if (loading || !store)
     return <div className={styles.loadingScreen}>Loading...</div>;

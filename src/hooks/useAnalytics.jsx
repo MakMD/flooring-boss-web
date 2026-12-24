@@ -15,7 +15,12 @@ export const useAnalytics = () => {
   });
   const [loading, setLoading] = useState(true);
 
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
+    let active = true;
+    setFailed(false);
     const fetchStats = async () => {
       setLoading(true);
       try {
@@ -41,6 +46,7 @@ export const useAnalytics = () => {
           supabase.rpc("get_person_stats"), // Виклик функції
         ]);
 
+        if (!active) return;
         if (incomeRes.error) throw incomeRes.error;
         if (prevIncomeRes.error) throw prevIncomeRes.error;
         if (payoutsRes.error) throw payoutsRes.error;
@@ -63,14 +69,15 @@ export const useAnalytics = () => {
           materialsUsage: materialsUsageRes.data || [],
           personStats: personStatsRes.data || [],
         });
-      } catch (error) {
-        console.error("Error fetching analytics:", error);
+      } catch {
+        if (active) setFailed(true);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
     fetchStats();
-  }, []);
+    return () => { active = false; };
+  }, [attempt]);
 
-  return { stats, loading };
+  return { stats, loading, failed, retry: () => setAttempt(value => value + 1) };
 };

@@ -6,7 +6,7 @@ import { FaDollarSign, FaHardHat, FaWarehouse } from "react-icons/fa";
 import { useAnalytics } from "../hooks/useAnalytics";
 
 const DashboardPage = () => {
-  const { stats, loading } = useAnalytics();
+  const { stats, loading, failed, retry } = useAnalytics();
 
   const incomeChange =
     stats.prevMonthIncome === 0
@@ -75,9 +75,16 @@ const DashboardPage = () => {
       <div className={styles.layout}>
         <div className={styles.mainContent}>
           <ReminderPanel />
-          <PersonStats stats={stats.personStats} loading={loading} />
+          {failed ? (
+            <section role="alert">
+              <p>Could not load dashboard data.</p>
+              <button type="button" onClick={retry}>Retry</button>
+            </section>
+          ) : (
+            <PersonStats stats={stats.personStats} loading={loading} />
+          )}
         </div>
-        <aside className={styles.sidebar}>
+        {!failed && <aside className={styles.sidebar}>
           <div className={styles.statsGrid}>
             <StatsCard
               title="Financials (Current Month)"
@@ -109,7 +116,7 @@ const DashboardPage = () => {
               link="/admin"
             />
           </div>
-        </aside>
+        </aside>}
       </div>
     </div>
   );

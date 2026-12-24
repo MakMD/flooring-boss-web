@@ -32,3 +32,6 @@ dist-ssr
 .VSCodeCounter/2025-09-28_20-23-45/results.md
 .VSCodeCounter/2025-09-28_20-23-45/results.txt
 .env
+.env.*
+!.env.example
+supabase/.temp/
